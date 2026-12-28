@@ -1,107 +1,70 @@
-# NIFTY Flow
+# NIFTY Flow · NSE files edition
 
-Compare NIFTY 50 calls (CE, green) and puts (PE, red) across time. Start on **CE vs PE**, choose a measure and click any pair of bars. The headline, the NIFTY spot move and the table follow the selected time. The running turnover ends at that reading. Select **Latest** to return to the newest bar.
+Compare calls in green with puts in red. Open interest (OI), cumulative volume, latest premiums and available order-book quantities come from the NIFTY 50 snapshots you supply. The app requires no trading account or API key. The default screen waits for files. The clearly labelled **Sample replay** is fictional.
 
-The supplied data is fictional. No token is included. The app reads quotes and never places orders.
+## Update the existing Streamlit app
 
-## Choose how to run it
+1. Extract this ZIP. The **NiftyChain.py at the top level** contains the complete app, including chart and calculations. Replace the existing NiftyChain.py in the main branch of your GitHub repo. Keep the filename and the Streamlit entry point unchanged.
+2. The existing requirements include Streamlit. For a clean dependency list, use the included requirements.txt. The old recorder, storage and provider scripts are unused by this entry point. Stop any separately scheduled collector from the older version.
+3. After Streamlit finishes updating, confirm that **NSE snapshots** is the first data source and **Awaiting NSE files** appears. No secret configuration is required. For a new repository, NiftyChain.py, requirements.txt and LICENSE are enough to run. Python 3.12 was used in testing.
+4. For a smoke test, add the first two files beginning with SAMPLE_NIFTY from examples. Press **Add to session**. The second reading produces the first turnover comparison. Add the other two, save the session, then reopen the saved file. With all four synthetic readings the estimated total should be ₹21.91 Cr.
 
-| Goal | Use | Live feed |
-| --- | --- | --- |
-| See the chart right away | Open `docs/index.html` in a browser | Saved data and sample |
-| Publish the interactive viewer | GitHub Pages from `main /docs` | Saved data and sample |
-| Refresh the option chain automatically | Private Streamlit app connected to your GitHub repo | Authorized Upstox connection |
-| Record while the dashboard is closed | Optional `recorder.py` on a private, always-on machine | Same Upstox connection |
+The live application has not been changed by this review. The older GitHub project contains no automatic NSE website feed. A refreshed app screen alone does not supply a fresh market quote.
 
-Extract the ZIP. Put the **contents** into your GitHub repository root. You should see `NiftyChain.py`, `requirements.txt`, `dashboard.html` and `docs/` at the top level. Keep the hidden `.gitignore` and configuration folders. GitHub Desktop can publish the extracted folder. Check the proposed changes before committing. Keep credentials, recordings and personal data out of Git.
+## Work with NSE files
 
-### Live dashboard from GitHub
+- Use [NSE Option Chain](https://www.nseindia.com/option-chain) and select NIFTY and a single expiry. Use only files you are authorized to process. Capture the underlying spot, trading day and exchange time with the export. Avoid collecting credentials or session cookies.
+- Select **NSE snapshots**, add CSV files for the same day and expiry, and fill in each file's IST time and spot. Times use 24-hour HH:MM or HH:MM:SS. Confirm the instrument and expiry and select **Add to session**. CSVs without a symbol cannot independently confirm which index you exported.
+- You may also add NIFTY records-format JSON containing records.timestamp, records.underlyingValue, records.data and per-strike expiry information. Flat CSV exports of this app can be reloaded. Use one input convention consistently. CSV and JSON readings are separate series to avoid mixing clocks and units.
+- Choose **Contracts** if both volume and OI are in contracts. Enter the actual lot size for that expiry. Use **Individual units** for quantities that have already been multiplied by the lot size. The app intentionally leaves money values blank before this choice. If OI and volume use different units, normalize the columns first.
+- The first comparable reading sets a baseline. A later one measures changes. Add another file at any time. Unchanged duplicate readings are skipped. Inconsistent data for the same timestamp is rejected. Invalid batches leave existing data in place. The sample and real sessions are separate.
+- The table's strike window does not change the chart. Only paired strikes in the full loaded expiry enter each metric. Use **Tick** to see each observation. Time bars end on clock boundaries. Each observation belongs to the bar containing its end time. Sparse samples can include activity from a longer span. Compare elapsed seconds and paired-strike coverage.
+- **Save session** downloads a compressed .csv.gz file with the complete selected session and unit setting. Reopen it directly through the uploader, without extracting it. Save each session before reloading or closing the tab. On a hosted app, uploaded data is processed on the server. The app keeps its working history in the current Streamlit session without a shared archive. Use local mode for private files.
+- **Interactive snapshot** saves an offline chart. **History CSV** contains observation-level summary values. **History JSON** opens in the offline chart viewer in docs/index.html. To resume adding data, use the .csv.gz session. The app accepts up to 24 MB per upload batch, 64 MB of unpacked archive data, 10,000 observations per series and 160,000 strike rows per workspace.
 
-1. Connect your repository to [Streamlit Community Cloud](https://share.streamlit.io/). Create an app, select the repo and branch, choose **NiftyChain.py** as the main file and set Python **3.12** in the advanced settings.
-2. Keep the live deployment private. All viewers of one deployment share the same provider, API quota and broker archive. Use a separate, credential-free deployment for a public demo. Check your provider's data sharing terms before sharing any real data.
-3. In the app's **Secrets** settings, add your authorized Upstox token. The example below shows the keys. Replace the placeholder privately. Never put a real token, database URL or secrets file in GitHub, the HTML viewer or browser JavaScript.
+## Optional Windows folder refresh
 
-```toml
-UPSTOX_ACCESS_TOKEN = "your-authorized-token"
-FULL_DEPTH = true
-LIVE_MULTIPLIER = 1
-# DATABASE_URL = "postgresql://user:password@host:5432/dbname?sslmode=require"
-```
-
-4. For durable cloud storage, set **DATABASE_URL** to a private PostgreSQL database. Use a dedicated database or schema with permission to create and update the two application tables. Without this setting, the server uses local SQLite at `.data/sessions.sqlite`. Files on a cloud host may disappear on restart or redeployment. Download important sessions.
-5. Start the app, select **Upstox API**, choose the expiry and keep **Auto refresh** on. The first successful reading is the baseline. The next comparable reading can show turnover and OI changes. By default, the chart uses 3-minute bars. Choose **Tick** to see each recorded poll. One poll can contain many trades.
-6. Use **Saved sessions** to reopen a day and expiry. For a portable copy, download **Interactive snapshot** or **History JSON**. **History CSV** contains observation-level values and coverage. **Chain report** saves the other four views.
-
-The live adapter assumes individual underlying units for cumulative volume and open interest, with a multiplier of 1. Confirm the feed units with your provider. Only use a different multiplier when both fields are in contracts. The live multiplier applies to all live and archived views on this deployment. If units differ across feeds, fields or expiries, normalize before combining data. A fixed lot size can be wrong across contracts.
-
-### GitHub Pages viewer
-
-1. Go to **Settings → Pages → Build and deployment → Deploy from a branch**. Choose **main** and **/docs**, save and open the address GitHub supplies.
-2. Click **Load history or NSE JSON**. Select one History JSON from this app, or select several authorized NIFTY records JSON files at once. The browser also accepts a JSON array of snapshots. For a practice run, open `examples/sample_session.json` and enter **1** for units.
-3. Choose the day and expiry. For records data, enter **1** when volume and OI represent individual units. If both represent contracts, enter the actual units per contract for this expiry. Values in rupees stay hidden until you choose. Use at least two timestamps for changes. Click **Reset** for the original demo.
-
-The standalone page processes selections in your browser. It has no live API, server or database. Reopen the source files after reloading. Only publish the supplied sample under `docs/`. Avoid uploading broker archives to a public repository.
-
-### Local use on Windows
-
-Open a terminal in the extracted folder. With Python 3.12 installed, run the following commands.
+With Python 3.12 installed, extract the ZIP to a writable directory, then run Start-Windows.bat. It creates a local Python environment and installs the pinned Streamlit dependency on first use. The server listens on 127.0.0.1. You can also run these commands manually from PowerShell in the extracted directory.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m streamlit run NiftyChain.py
+New-Item -ItemType Directory -Force private_inbox
+$env:NIFTY_LOCAL_INBOX = "1"
+.\.venv\Scripts\python.exe -m streamlit run NiftyChain.py --server.address=127.0.0.1
 ```
 
-For other platforms, use Python 3.12 and `python -m pip install -r requirements.txt`, then `python -m streamlit run NiftyChain.py`. To enable broker access locally, copy `.streamlit/secrets.example.toml` to `.streamlit/secrets.toml` and edit the private copy. Environment variables with the same names take precedence.
+The optional monitor checks **private_inbox** beside the entry point every 30 seconds while the local app is open in NSE snapshots mode. Place completed records JSON files, flat snapshots or labelled wide chain CSVs there. For a wide CSV, rename the file using this pattern.
 
-### Optional recording without a browser
-
-Run the collector on a private machine with the same settings as the live app. For separate hosts, supply the same PostgreSQL URL to each. For local SQLite, run both in the same extracted folder.
-
-```powershell
-.\.venv\Scripts\python.exe recorder.py --interval 30
+```text
+NIFTY_YYYY-MM-DD_HHMMSS_YYYY-MM-DD_SPOT.csv
+NIFTY_2026-12-28_101500_2026-12-29_25305.70.csv
 ```
 
-It chooses the nearest listed expiry unless you add `--expiry YYYY-MM-DD` with a valid date. Start it once per trading day, or schedule it on your machine. It waits until the weekday window opens, exits after close and stops on Ctrl+C. This process runs independently of Streamlit. A GitHub Pages site cannot run it. While it records, review **Saved sessions** by reopening the session to refresh, or keep the live app's auto refresh off to avoid duplicate API calls.
+The first date is the trading date and the second is expiry. The example is fictional. Write complete files before moving them into the folder. Prefer one new filename per observation. A partial file can be skipped until corrected. The local folder stays on disk. Clearing a session in the app leaves the input files untouched. Keep the folder and any real exports outside Git. Leave NIFTY_LOCAL_INBOX unset on shared deployments.
 
-## Reading the numbers
+Streamlit Cloud cannot monitor your PC's folder. The scanner makes no requests to NSE. NSE's [website terms](https://www.nseindia.com/static/nse-terms-of-use) restrict automated collection. For unattended direct exchange data, review [NSE market-data products](https://www.nseindia.com/market-data/real-time-data-subscription). The supplied app has no subscription connector or automatic website download.
 
-| Measure | Calculation or meaning |
+## Interpretation
+
+| Measure | Meaning |
 | --- | --- |
-| Estimated turnover | For each strike, increase in cumulative volume × latest option premium × unit multiplier. Each reported unit is counted once. |
-| Added | Sum of positive OI changes × latest premium × multiplier, calculated by strike. |
-| Released | Magnitude of negative OI changes × latest premium × multiplier, calculated by strike. |
-| Net OI value | Added minus released. Positive and negative values extend on opposite sides of zero. |
-| Total buy and sell quantities | Outstanding bid and ask quantities in source units across matching strikes at the latest observation. |
-| Best bid and ask quantities | Displayed size at the best bid or ask for each eligible strike. |
-| Buy and sell orders | Sum of available order counts at up to five displayed levels per option from full quotes. One person may place multiple orders. |
-| Leader and gap | The higher value for the selected measure and the absolute difference between CE and PE. A negative value can be higher than another negative value. |
-| NIFTY spot | Observed index level and change from the previous displayed bar, or the first available reading. |
+| Estimated turnover | Sum of positive changes in cumulative volume × latest premium × units per entry. Each option unit is counted once. Volume resets exclude that strike for the interval. |
+| Added and released | Positive and negative OI changes valued separately at each strike's latest premium and unit multiplier. Released is displayed as a magnitude. |
+| Net OI value | Added less released. It can be negative and does not measure cash deposited, withdrawn or paid as margin. |
+| Bid and ask quantities | Displayed quantities at the best prices. Aggregate buy and sell quantities appear only when present in the source. Missing observations are never filled with zero. |
+| Higher side | The side with the larger value for the selected metric. A CE lead can coexist with falling NIFTY. The separate spot line shows observed price movement. |
 
-**Interpretation.** The option chain cannot identify individual buyers and sellers or exact directional money inflow and outflow. The same trade has both a buyer and a seller. A change in outstanding contracts is priced here at the latest premium. It does not capture round trips between polls, margin, actual execution prices or the initiator of a trade. A CE or PE lead describes the selected measure. It cannot establish the next market direction.
+A quote does not identify individual buyers and sellers. Every trade has both sides. These readings cannot establish exact money inflow, the trade initiator or a reliable forecast. The chart is for review and cannot place orders.
 
-**Coverage.** The chart uses the entire loaded expiry across paired CE and PE strikes, even when the table is narrowed. A missing input on either side excludes that strike from the affected comparison. Falling cumulative volume is treated as a reset. A dash means unavailable. A measured zero is valid. No changes cross days, expiries or clock conventions. Use files from one provider at a time.
+## Modify and test
 
-**Time.** Bars group observations by interval end in IST. Tick, 1m, 3m and 5m are available. Amounts add over each bar. Book values and spot use its last reading. A bar with an entirely unmeasurable interval for a money metric shows a dash. The running turnover includes available pairs and flags partial coverage. The baseline is the first reading you collected, which might be after market open. No missing quotes are invented. Long gaps can shift several minutes of activity into the next bar. Live times are receipt times. Quote age and simultaneity across endpoints are unknown.
-
-## Feed, history and recovery
-
-- The capture window is Monday to Friday from 09:15 through 15:30 IST. Holidays and special sessions are not detected. Use only on active trading days. Automatic collection needs either an active Streamlit session in Upstox mode or the separate recorder. It does not backfill periods when both are stopped.
-- Polling defaults to 30 seconds and can be adjusted to 120 seconds. A failed chain poll keeps the last good chain visible with a warning. Network errors, HTTP 5xx and rate limits trigger up to three delayed retries. If access is denied, renew the authorized token in the private settings and restart. Initial expiry discovery in the UI uses **Reload expiries** to retry.
-- Full quotes require extra API requests. Set `FULL_DEPTH = false` to use just the chain. If full quotes fail, the app keeps the chain and leaves unavailable totals or order counts blank. The best bid and ask quantities are separate fields.
-- The server saves broker summaries and one compressed comparison baseline per day and expiry. Readings less than 10 seconds apart share a point. Imports stay separate from the broker archive. If storage fails, the dashboard marks the in-memory fallback. Export it before closing or reconnecting.
-- **Import CSV / JSON** accepts the flat headers in `examples/replay.csv`, one wide chain CSV with its expiry, spot and time, or one or more records JSON snapshots like `examples/sample_records.json`. The limit is 10 MB total in Streamlit and 12 MB for the standalone JSON viewer. A single pasted original table has limited columns and cannot provide a time series on its own.
-
-## Development
-
-Edit `dashboard.html` for the chart, `flow.py` for the Python calculations, `history.py` for storage and `NiftyChain.py` for providers and the Streamlit UI. Keep the browser records calculations in sync with `flow.py`. Regenerate the demo and Pages file after editing the template.
+The modular source is in source/. Edit source/NiftyChain.py, source/flow.py and source/dashboard.html together. From the project root, use the following commands to rebuild and test the top-level entry point.
 
 ```sh
-python make_examples.py
+python source/bundle.py NiftyChain.py
 python -m unittest discover -s tests -v
 ```
 
-Tests use synthetic data, mocked network calls and isolated test storage. Verify data permissions, quantity units and a real quote against your broker terminal before relying on live values.
-
-[Original MIT project](https://github.com/Talkative-Banana/NSE-Option-Chain) · [Upstox option chain](https://upstox.com/developer/api-documentation/get-pc-option-chain/) · [Full market quotes](https://upstox.com/developer/api-documentation/get-full-market-quote/) · [Streamlit secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management) · [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+The tests use fictional examples. The generated standalone entry point imports only the Python standard library and Streamlit. For maintainers, the tests use source/flow.py for independent calculation checks. The deployed entry point does not depend on source/. Keep the MIT license and attribution to [Lakshay Bansal's reference project](https://github.com/Talkative-Banana/NSE-Option-Chain).
 

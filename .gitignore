@@ -11,3 +11,6 @@ downloads/
 .data/
 *.sqlite*
 *.db
+
+private_inbox/
+*.gz

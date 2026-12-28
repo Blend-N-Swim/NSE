@@ -31,32 +31,699 @@ SOFTWARE.
 from __future__ import annotations
 
 import csv
+import gzip
 import io
 import json
 import math
 import os
 import re
-import time
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as clock
 from html import escape
+from pathlib import Path
 
-import requests
 import streamlit as st
 
-import flow
-from history import History
+DASHBOARD_TEMPLATE = r"""<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>NIFTY Flow · NSE snapshots</title>
+<style>
+:root{--ink:#132f43;--mute:#51697d;--line:#d9e4e9;--ce:#008750;--pe:#ce283e;--ceBar:#10ac72;--peBar:#ed4859;--navy:#12374c;--blue:#3667cd}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f8;color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1250px;margin:24px auto;padding:0 24px 26px}
+body.embed{background:white}
+.embed main{padding:0;margin:0;max-width:100%}.embed #standalone{display:none}
+.top,.cluster,.spread,.settings,.headline,.chartMeta,.nav,.total,.details,.foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top,.spread,.settings,.chartMeta,.nav,.foot{justify-content:space-between}
+.top{margin-bottom:18px}.top h1{margin:0;font-size:24px;letter-spacing:-.8px}
+.logo{display:flex;gap:3px;justify-content:center;align-items:center;height:36px;width:36px;background:var(--navy);border-radius:10px}
+.logo i{width:4px;background:#65ebc5;transform:skew(-12deg);height:12px;border-radius:1px}
+.logo i:nth-child(2){height:21px;background:white}.logo i:nth-child(3){height:16px}
+.tag{font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.85px;border-radius:5px;padding:6px 9px;color:#805012;background:#ffedc9}
+button,.btn,select{font:inherit;font-weight:600;font-size:13px;border-radius:7px;background:white;border:1px solid #ccdae2;padding:7px 12px;color:var(--ink);cursor:pointer;white-space:nowrap}
+button:hover,.btn:hover,select:hover{border-color:var(--navy);background:#f3f8fb}
+button:focus-visible,select:focus-visible,input:focus-visible,.btn:focus-within{outline:2px solid #537fe2;outline-offset:2px}
+button[disabled]{opacity:.38;cursor:default}
+.group{display:flex;gap:3px;background:#eef3f6;border-radius:9px;padding:3px;max-width:100%;overflow:auto;scrollbar-width:thin}
+.group button{font-size:12px;line-height:1.35;background:transparent;border:1px solid transparent;color:var(--mute);padding:7px 10px;flex:1}
+.group button[aria-pressed=true]{background:var(--navy);color:white;box-shadow:0 1px 3px #122e4022}
+.group button:not(:disabled):hover{box-shadow:inset 0 0 0 1px #9eb7c9}
+.card{border:1px solid var(--line);border-radius:14px;background:white;overflow:hidden}
+.pad{padding:18px 20px}
+.settings{gap:8px}.eyebrow,small{font-size:11px;font-weight:700;letter-spacing:.82px;text-transform:uppercase;color:var(--mute)}
+.meta,.hint,.note,.foot{font-size:12px;color:var(--mute)}
+.ce{color:var(--ce)}.pe{color:var(--pe)}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:currentColor}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0 0;border-block:1px solid var(--line);padding:14px 0;gap:0}
+.metric{padding:0 18px;border-left:1px solid var(--line)}
+.metric:first-child{padding-left:0;border:0}
+.metric strong{font-weight:700;display:block;letter-spacing:-.7px;font-size:clamp(19px,2vw,26px);line-height:1.25;margin:4px 0;overflow-wrap:anywhere}
+.metric em{font-size:12px;color:var(--mute);font-style:normal}
+h2{font-size:16px;letter-spacing:-.3px;margin:0}
+.chartMeta{margin:15px 0 6px}.chartMeta span{font-size:12px;font-weight:600}
+#bars{width:100%;display:block;cursor:crosshair;touch-action:pan-y}
+#bars text{font-family:"Segoe UI",Arial,sans-serif;fill:#5d7182;font-size:11px}
+#bars text.focus{font-weight:700;fill:#12374c}
+#bars .track{pointer-events:none}
+.nav{margin-top:5px;gap:10px}.nav input{flex:1;min-width:48px;accent-color:var(--navy);cursor:ew-resize;margin:0}
+.nav button{padding:4px 9px;font-size:12px}
+.timebox{font-size:12px;font-weight:700;background:#eef4f7;padding:5px 10px;border-radius:5px;min-width:100px;text-align:center}
+#coverage{margin-top:10px}
+#tableBox{margin-top:16px}
+.details{gap:5px}.details b{font-size:16px}.details span{font-weight:600;color:var(--mute)}
+.sheet{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:13px}
+thead th{font-size:12px;background:#f4f7fa;color:var(--mute)}
+th,td{border-bottom:1px solid #e6edf2;padding:10px 14px}
+th:first-child,td:first-child{text-align:left;padding-left:20px}
+td:last-child,th:last-child{padding-right:20px}
+tr:last-child td{border-bottom:0}
+tr.active{background:#f1f7fb}
+td.ce,td.pe{font-weight:650}
+td button{border:0;background:none;padding:1px 0;border-radius:2px;font-weight:500}
+td button:hover{text-decoration:underline;text-underline-offset:4px}
+th:last-child,td:last-child{font-size:12px}
+.note{padding:12px 20px;border-top:1px solid var(--line);background:#f9fbfc}
+.foot{padding:12px 0 3px;gap:8px}
+#warning{margin:0 0 12px;color:#873c03;background:#fff3d9;border-radius:6px;padding:10px}
+#warning:empty{display:none}
+#running{padding:14px 16px;background:#f4f8fa;border-radius:9px;margin-top:14px;gap:8px}
+#running strong{font-size:16px}#running b{font-weight:650}#running[hidden]{display:none}
+details{color:#455c6d;margin-top:12px;font-size:13px}
+summary{cursor:pointer;font-weight:600}details p{margin:8px 0}
+#importBox{margin-bottom:12px}#importBox input{border:1px solid var(--line);padding:7px 8px;border-radius:7px;width:105px}
+#series{max-width:100%}#load{position:absolute;width:1px;height:1px;opacity:0}
+@media(max-width:930px){.metric{padding:0 11px}.metric strong{font-size:20px}.pad{padding:14px}.tag{font-size:10px}.group button{padding:7px 9px}}
+@media(max-width:710px){main{padding:0 10px 18px;margin-top:12px}.top{gap:9px}.cluster{gap:8px}.top h1{font-size:22px}.metrics{grid-template-columns:1fr 1fr;gap:14px 0;padding:12px 0;margin-top:12px}.metric:nth-child(3){padding:0;border:0}.metric{min-width:0}.metric strong{font-size:20px}.metric small{font-size:10px;letter-spacing:.5px}.metric em{font-size:11px}.pad{padding:12px}.settings{gap:9px}.group button{padding:6px 8px}.group{gap:1px}#measure{width:100%}.headline{gap:4px}.chartMeta{gap:4px}.chartMeta h2{font-size:14px}.chartMeta span{font-size:11px}.nav{gap:5px}.nav button{padding:5px 7px}.nav .timebox{min-width:0;font-size:11px;padding:5px 7px}th,td{padding:8px 10px;font-size:12px}th:first-child,td:first-child{padding-left:12px}td button{font-size:12px}.note{padding:10px 12px}#standalone .meta{font-size:11px}.meta,.hint{font-size:11px}}
+@media print{body{background:white}.nav,button#reset,label.btn{display:none}.card{break-inside:avoid}*{print-color-adjust:exact}}
+</style></head>
+<body>
+<main>
+<header id="standalone" class="top">
+ <div class="cluster"><span class="logo"><i></i><i></i><i></i></span><h1>NIFTY Flow</h1><span id="tag" class="tag">Snapshot</span></div>
+ <div class="cluster"><button id="reset" hidden>Reset</button><label class="btn">Load history or NSE JSON<input type="file" multiple id="load" accept=".json,application/json"></label></div>
+</header>
+<div class="card pad" id="importBox" hidden>
+<div class="cluster">
+<label>Day / expiry <select id="series"></select></label>
+<label>Units per volume and OI entry <input id="lots" type="number" step="1" min="1" max="100000" placeholder="Units"></label>
+</div><div id="unitHelp" class="hint"></div></div>
+<div id="warning" role="status"></div>
+<section class="card pad" aria-label="CE and PE history">
+<div class="spread" style="margin-bottom:13px"><span class="eyebrow" id="context">NIFTY 50</span><span class="meta" id="session"></span></div>
+<div class="settings">
+<div class="group" id="measure" aria-label="Bar measure">
+<button data-m="turn">Turnover</button><button data-m="net">Net OI value</button><button data-m="added">Added</button><button data-m="released">Released</button>
+</div>
+<div class="controls">
+<select id="book" aria-label="Order book comparison">
+<option value="">Order book</option>
+<option value="buy">Total buy qty</option><option value="sell">Total sell qty</option>
+<option value="bid">Best bid qty</option><option value="ask">Best ask qty</option>
+<option value="buyOrders">Buy orders</option><option value="sellOrders">Sell orders</option>
+</select>
+<div class="group" id="period" aria-label="Bar interval"><button data-p="0">Tick</button><button data-p="60">1m</button><button data-p="180">3m</button><button data-p="300">5m</button></div>
+</div></div>
+<div class="metrics">
+<div class="metric"><small id="leaderTitle">Higher turnover</small><strong id="leader"></strong><em id="gap"></em></div>
+<div class="metric"><small class="ce"><i class="dot"></i>Calls / CE</small><strong id="ce" class="ce"></strong><em id="ceNote"></em></div>
+<div class="metric"><small class="pe"><i class="dot"></i>Puts / PE</small><strong id="pe" class="pe"></strong><em id="peNote"></em></div>
+<div class="metric"><small>NIFTY 50 spot</small><strong id="spot"></strong><em id="spotMove"></em></div>
+</div>
+<div class="chartMeta"><h2 id="chartTitle"></h2><div class="cluster"><span class="ce"><i class="dot"></i>CE</span><span class="pe"><i class="dot"></i>PE</span><span class="meta" id="unit"></span></div></div>
+<svg id="bars" role="img" aria-label="Overlapping call and put columns above a separate NIFTY spot line"></svg>
+<div class="nav">
+<button id="prev" aria-label="Previous bar">‹</button>
+<div class="timebox" id="focusTime"></div>
+<input type="range" id="scrub" min="0" value="0" max="0" step="1" aria-label="Select time">
+<button id="next" aria-label="Next bar">›</button>
+<button id="latest">Latest</button>
+</div>
+<div id="coverage" class="hint"></div>
+<div id="running" class="spread">
+<div><b>Estimated turnover since first reading</b><div id="runRange" class="meta"></div></div>
+<div class="cluster"><b class="ce" id="runCE"></b><b class="pe" id="runPE"></b><strong id="runTotal"></strong></div>
+</div>
+</section>
+<section class="card" id="tableBox">
+<div class="spread pad"><h2>Call and put totals</h2><span class="meta" id="totalTime"></span></div>
+<div class="sheet"><table aria-label="Estimated premium and displayed order totals">
+<thead><tr><th>Measure</th><th class="ce">CE</th><th class="pe">PE</th><th>Combined</th><th>Higher</th><th>Paired strikes</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<div class="note">Best bid and ask sizes are displayed quantities at the best quoted prices. Total quantities appear only if supplied. Neither shows how many people traded.</div>
+</section>
+<div class="foot"><span id="historyNote"></span><span>All times IST</span></div>
+<details><summary>How to read the bars</summary>
+<p>Turnover estimates the premium traded once, using the increase in volume at each strike times its current last price and unit multiplier. The first reading sets a baseline. There is no trade-by-trade price or buyer-initiator information here.</p>
+<p>Added and released values price positive and negative changes in open interest at the latest premium. Net OI value subtracts released from added. Each open contract has a buyer and a seller. These estimates describe changes in outstanding positions. Exact net cash flow and unique participant counts are unavailable.</p>
+<p>Each green and red pair uses matching strikes. Missing prices on changing contracts, absent inputs and volume resets reduce coverage. A dash means unavailable. Compare the coverage counts before relying on a lead. The spot line describes observed direction and cannot forecast the next move.</p>
+<p>The running total sums available interval estimates through the selected time. Partial totals omit unavailable intervals or strikes. Time bars group observations by their ending time. Amounts add within a bar. Quantities, order counts and spot use its last observation. Gaps are not filled with synthetic quotes. Large gaps can concentrate activity in the next observed bar.</p>
+</details>
+</main>
+<script id="dataset" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const embedded=__EMBED__;
+if(embedded)document.body.classList.add('embed');
+const $=id=>document.getElementById(id);
+const word=(id,str)=>{$(id).textContent=str};
+const raw=JSON.parse($('dataset').textContent);
+let data=raw, key='turn', period=180, groups=[], pos=0, viewStart=0, viewCount=0, chartGeometry=null;
+const names={turn:'Estimated premium turnover',added:'OI added at last price',released:'OI released at last price',net:'Net OI value change',buy:'Total buy quantity',sell:'Total sell quantity',bid:'Best bid quantity',ask:'Best ask quantity',buyOrders:'Buy orders, top 5',sellOrders:'Sell orders, top 5'};
+const short={turn:'Turnover',added:'OI added',released:'OI released',net:'Net OI value',buy:'Buy quantity',sell:'Sell quantity',bid:'Best bid',ask:'Best ask',buyOrders:'Buy orders',sellOrders:'Sell orders'};
+const money=k=>['turn','added','released','net'].includes(k);
+const numeric=x=>typeof x==='number' && Number.isFinite(x);
+const seconds=t=>t.split(':').reduce((v,x)=>v*60+Number(x),0);
+const fmt=(v,n=0)=>numeric(v)?v.toLocaleString('en-IN',{minimumFractionDigits:n,maximumFractionDigits:n}):'—';
+function rupees(x){
+ if(!numeric(x))return '—';
+ const a=Math.abs(x),div=a>=1e7?1e7:a>=1e5?1e5:1;
+ return (x<0?'−':'')+'₹'+fmt(a/div,div>1||a<100?2:0)+(div===1e7?' Cr':div===1e5?' L':'');
+}
+const value=(k,x)=>money(k)?rupees(x):fmt(x);
+function labelDate(s){return new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'})}
+function validate(d){
+ if(typeof d.source!=="string"||d.source.length>100||d.version!==1||!Array.isArray(d.points)||!d.points.length||d.points.length>10000||!Number.isInteger(d.multiplier)||d.multiplier<1||d.multiplier>100000)throw Error();
+ for(const t of [d.day,d.expiry])if(!/^\d{4}-\d\d-\d\d$/.test(t)||Number.isNaN(Date.parse(t)))throw Error();
+ let last=-1;
+ for(const p of d.points){
+  if(typeof p.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(p.time)||seconds(p.time)<=last||!numeric(p.spot)||p.spot<=0||p.spot>1e9||!Number.isInteger(p.n)||p.n<1||!Number.isInteger(p.diffN)||p.diffN<1||(p.secs!==null&&!numeric(p.secs)))throw Error();
+  last=seconds(p.time);
+  for(const k of Object.keys(names)){
+   const a=p[k];if(!Array.isArray(a)||a.length!==3||!Number.isInteger(a[2])||a[2]<0||a[2]>p.n||!a.slice(0,2).every(x=>a[2]===0?x===null:numeric(x)&&Math.abs(x)<1e32))throw Error();
+  }
+ }
+}
+function bucket(){
+ const out=[];
+ for(const p of data.points){
+  const slot=period?Math.ceil(seconds(p.time)/period):seconds(p.time);
+  if(!out.length||out.at(-1).slot!==slot)out.push({slot,list:[]});
+  out.at(-1).list.push(p);
+ }
+ let ce=0,pe=0,count=0,partial=false;
+ for(const g of out){
+  for(const t of g.list){
+   if(t.secs===null)continue;
+   if(t.turn[2]<t.diffN)partial=true;
+   if(t.turn[2]){count++;ce+=t.turn[0]*data.multiplier;pe+=t.turn[1]*data.multiplier}
+  }
+  g.running={ce,pe,count,partial};
+  const p=g.list.at(-1);g.spot=p.spot;g.time=p.time;g.n=p.n;
+  g.maxGap=Math.max(...g.list.map(t=>t.secs||0));
+  g.elapsed=g.list.reduce((s,t)=>s+(t.secs||0),0);
+  for(const k of Object.keys(names)){
+   if(!money(k)){g[k]=[...p[k],p.n];continue}
+   const items=g.list.filter(t=>t.secs!==null);
+   if(!items.length||data.moneyEnabled===false||items.some(t=>!t[k][2])){g[k]=[null,null,0,p.diffN];continue}
+   const cov=items.reduce((worst,x)=>x[k][2]/x.diffN < worst[k][2]/worst.diffN ? x:worst);
+   g[k]=[0,1].map(i=>items.reduce((s,t)=>s+t[k][i]*data.multiplier,0)).concat([cov[k][2],cov.diffN]);
+  }
+ }
+ groups=out;
+}
+function firstMetric(){
+ const k=Object.keys(names).find(k=>groups.some(g=>numeric(g[k][0])));
+ return k||(data.moneyEnabled===false?'bid':'turn');
+}
+function lead(a,b){
+ if(!numeric(a)||!numeric(b))return '—';
+ if(Math.abs(a-b)<1e-6)return 'Tie';
+ return a>b?'CE':'PE';
+}
+function drawInfo(){
+ const g=groups[pos],pair=g[key],a=pair[0],b=pair[1],winner=lead(a,b),valid=numeric(a)&&numeric(b);
+ const longGap=money(key)&&period&&g.maxGap>period;
+ word('leaderTitle',longGap?'Longer observation':'Higher '+short[key].toLowerCase());
+ word('leader',winner==='—'?'Unavailable':winner==='Tie'?'Equal':winner+(longGap?' · gap':pair[2]===pair[3]?' leads':' (partial)'));
+ $('leader').className=winner==='CE'?'ce':winner==='PE'?'pe':'';
+ word('gap',valid?value(key,Math.abs(a-b))+' gap':g.elapsed===0&&money(key)?'First reading':'Missing fields');
+ word('ce',value(key,a));word('pe',value(key,b));
+ for(const [label,v] of [['ce',a],['pe',b],['gap',valid?Math.abs(a-b):null]]){
+  $(label).title=money(key)&&numeric(v)?'₹'+fmt(v,2):'';
+ }
+ for(const [side,v] of [['ce',a],['pe',b]]){
+  const s=valid&&key!=='net'&&a+b>0?fmt(100*v/(a+b),1)+'% of total':numeric(v)?v>0?'Positive':v<0?'Negative':'No change':'No reading';
+  word(side+'Note',s)
+ }
+ const ref=groups[pos-1]?.spot??data.points[0].spot,delta=g.spot-ref;
+ word('spot',fmt(g.spot,2));
+ word('spotMove',g.elapsed?(delta>0?'+':'')+fmt(delta,2)+' pts in '+g.elapsed+'s':'First reading');
+ word('chartTitle',names[key]);
+ word('focusTime',g.time+' IST');
+ word('totalTime',g.time+' IST'+(g.elapsed?'  /  '+g.elapsed+'s observed':'  /  baseline'));
+ word('coverage',(pair[2]?'Paired strikes '+pair[2]+' of '+pair[3]+'. ':'')+
+  (money(key)?g.elapsed===0?'The first reading sets the baseline. The next comparable reading starts the history.':g.elapsed+'s measured. '+(period&&g.elapsed!==period?'Partial or irregular interval. ':'')+'Estimated values use the latest premium.':'Latest order book within this bar.')+
+  (longGap?' Includes an observation longer than this bar. Switch to Tick to see actual elapsed times.':'')+
+  (pair[2]<pair[3]&&pair[2]>0?' Partial coverage.':''));
+ const run=g.running;
+ $('running').hidden=!run.count||data.moneyEnabled===false;
+ word('runRange',data.points[0].time+' – '+g.time+' IST'+(run.partial?' · Partial coverage':''));
+ for(const [id,caption,v] of [['runCE','CE ',run.ce],['runPE','PE ',run.pe],['runTotal','Total ',run.ce+run.pe]]){
+  word(id,caption+rupees(v)); $(id).title='₹'+fmt(v,2);
+ }
+ $('scrub').value=pos;$('prev').disabled=pos===0;$('latest').disabled=$('next').disabled=pos===groups.length-1;
+ const rows=[];
+ for(const k of Object.keys(names)){
+  if(!money(k)&&!groups.some(b=>b[k][2]))continue;
+  const [c,p,n,N]=g[k],w=lead(c,p),total=numeric(c)&&numeric(p)?c+p:null;
+  const td=x=>'<td'+(money(k)&&numeric(x)?' title="₹'+fmt(x,2)+'"':'')+'>'+value(k,x)+'</td>';
+  rows.push('<tr class="'+(k===key?'active':'')+'"><td><button data-show="'+k+'">'+names[k]+'</button></td>'+
+   td(c).replace('<td','<td class="ce"')+td(p).replace('<td','<td class="pe"')+td(total)+
+   '<td class="'+(w==='CE'?'ce':w==='PE'?'pe':'')+'">'+w+'</td><td>'+(n?n+' / '+N:'—')+'</td></tr>');
+ }
+ $('rows').innerHTML=rows.join('');
+}
 
-# 1. Edit defaults here. Keep provider credentials outside the code.
+function drawChart(){
+ const svg=$('bars'),w=Math.round(svg.getBoundingClientRect().width);
+ if(w<40)return;
+ const h=w<600?300:324,left=w<600?53:68,right=8,top=16,bottom=h-101,spotTop=h-67,spotEnd=h-38;
+ svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.setAttribute('height',h);
+ viewCount=Math.min(groups.length,Math.max(5,Math.floor((w-left-right)/23)));
+ if(pos<viewStart||pos>=viewStart+viewCount||viewStart+viewCount>groups.length)viewStart=Math.max(0,Math.min(groups.length-viewCount,pos-Math.floor(viewCount/2)));
+ const windowed=groups.slice(viewStart,viewStart+viewCount);
+ const dx=(w-left-right)/viewCount,bar=Math.min(40,dx*.51);
+ const samples=windowed.flatMap(g=>g[key].slice(0,2)).filter(numeric);
+ const max=Math.max(0,...samples),min=Math.min(0,...samples),abs=Math.max(max,-min);
+ const sym=key==='net';
+ const div=abs>=1e7?1e7:abs>=1e5?1e5:abs>5000?1000:1;
+ const unit=(money(key)?'₹':'')+(div===1e7?' Cr':div===1e5?' L':div===1000?' K':money(key)?'':key.endsWith('Orders')?'Orders':'Qty');
+ word('unit',unit);
+ const target=(abs||1)/(sym?2:4),factor=10**Math.floor(Math.log10(target));
+ const step=([1,1.25,1.5,2,2.5,3,4,5,6,8,10].find(x=>x*factor>=target-1e-10)||10)*factor;
+ const hi=step*(sym?2:4),lo=sym?-hi:0;
+ const y=v=>bottom-(v-lo)*(bottom-top)/(hi-lo),zero=y(0);
+ const cx=i=>left+dx*(i+.5);
+ const spots=windowed.map(g=>g.spot),smin=Math.min(...spots),smax=Math.max(...spots);
+ const sy=v=>smax===smin?(spotTop+spotEnd)/2:spotEnd-(v-smin)*(spotEnd-spotTop)/(smax-smin);
+ chartGeometry={left,dx};
+ const markup=['<rect x="'+(cx(pos-viewStart)-dx*.48)+'" y="4" width="'+dx*.96+'" height="'+(spotEnd+3)+'" rx="5" fill="#edf4f8"/>'];
+ function line(x1,y1,x2,y2,color,wide=1){
+  markup.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+wide+'"/>')
+ }
+ function label(x,y,t,a='middle',focus=false){markup.push('<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" class="'+(focus?'focus':'')+'">'+t+'</text>')}
+ for(let i=0;i<5;i++){
+  const tick=lo+i*step;
+  line(left,y(tick),w-right,y(tick),tick===0?'#adc3d0':'#e3ebf0');
+  const exact=tick/div;
+  label(left-8,y(tick)+4,Math.abs(exact)<1e-8?'0':Number(exact.toPrecision(4)).toLocaleString('en-IN',{maximumFractionDigits:4}),'end')
+ }
+ const skip=Math.max(1,Math.ceil(59/dx));
+ let path='';
+ for(let i=0;i<viewCount;i++){
+  const g=windowed[i],x=cx(i),active=i===pos-viewStart;
+  const [a,b]=g[key];
+  if(numeric(a)&&numeric(b)){
+   for(const [v,x0,color] of [[a,x-bar*.84,'#09a76a'],[b,x-bar*.16,'#ef4357']]){
+    const height=Math.abs(y(v)-zero),radius=Math.min(3,bar*.17,height*.22);
+    markup.push('<rect class="column" x="'+x0+'" y="'+Math.min(y(v),zero)+'" width="'+bar+'" height="'+height+'" rx="'+radius+'" fill="'+color+'" opacity="'+(active?1:.9)+'" stroke="white" stroke-width="0.8"><title>'+value(key,v)+'</title></rect>');
+   }
+  }else if(samples.length){label(x,zero-6,'–')}
+  if(i%skip===0&&(i!==viewCount-1||dx>50))label(Math.min(w-23,x),h-12,period?g.time.substring(0,5):g.time,'middle',active);
+  path+=(i?'L':'M')+x+' '+sy(g.spot)+' ';
+ }
+ if(!samples.length){
+  const text=data.moneyEnabled===false&&money(key)?'Select source units to enable ₹ values':money(key)&&groups.length===1?'Waiting for a second reading':'No paired data for this measure';
+  label((w+left-right)/2,(top+bottom)/2,text,'middle',true);
+ }
+ line(left,spotTop-15,w-right,spotTop-15,'#cedce6');
+ label(left-9,spotTop+8,'NIFTY','end',true);label(left-9,spotEnd,'spot','end');
+ markup.push('<path d="'+path+'" stroke="#3667cd" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>');
+ markup.push('<circle cx="'+cx(pos-viewStart)+'" cy="'+sy(groups[pos].spot)+'" r="4.1" fill="#3667cd" stroke="white" stroke-width="1.5"/>');
+ svg.innerHTML=markup.join('');
+}
+function focus(i){pos=Math.max(0,Math.min(groups.length-1,i));drawInfo();drawChart()}
+const pref='nifty-flow-v1-'+raw.source+'-'+raw.day+'-'+raw.expiry;
+function remember(){
+ if(!embedded)return;
+ try{sessionStorage.setItem(pref,JSON.stringify({period,key,time:pos===groups.length-1?null:groups[pos].time}))}catch{}
+}
+function measure(k){
+ if(!money(k)&&!groups.some(b=>b[k][2]))k=firstMetric();
+ key=k;
+ for(const btn of $('measure').children)btn.setAttribute('aria-pressed',String(btn.dataset.m===key));
+ $('book').value=money(key)?'':key;
+ focus(pos)
+}
+function display(start=true){
+ const last=data.points.at(-1);
+ word('tag',data===raw?data.source:data.source==='Fictional replay'?'Fictional replay':'Loaded snapshot');
+ word('context','NIFTY 50   /   '+labelDate(data.day)+'   /   Expiry '+labelDate(data.expiry));
+ word('session',data.points.length+' readings   ·   '+data.points[0].time+' – '+last.time+' IST');
+ word('warning',data.stale?'Refresh failed. This is the last recorded history.':'');
+ word('historyNote',(data.moneyEnabled===false?'Price estimates disabled until units are supplied.':'Volume and OI multiplier × '+data.multiplier+'.')+' Select a bar or move the slider to inspect earlier readings.');
+ bucket();
+ for(const opt of $('book').options){
+   if(!opt.value)continue;
+   opt.hidden=opt.disabled=!groups.some(g=>g[opt.value][2]);
+ }
+ $('book').disabled=![...$('book').options].some(o=>o.value&&!o.disabled);
+ if(start){
+  key=groups.some(g=>numeric(g.turn[0]))?'turn':firstMetric();
+ }
+ for(const btn of $('period').children)btn.setAttribute('aria-pressed',String(+btn.dataset.p===period));
+ $('scrub').max=groups.length-1;
+ pos=groups.length-1;viewStart=Math.max(0,groups.length-1);
+ measure(key);
+}
+for(const btn of $('measure').children)btn.onclick=()=>measure(btn.dataset.m);
+for(const btn of $('period').children)btn.onclick=()=>{
+ const prior=pos===groups.length-1?null:groups[pos].time;
+ period=Number(btn.dataset.p);display(false);
+ if(prior){const next=groups.findIndex(g=>g.time>=prior);if(next>=0)focus(next)}
+};
+$('book').onchange=e=>{if(e.target.value)measure(e.target.value);else measure('turn')};
+$('rows').onclick=e=>{const btn=e.target.closest('button[data-show]');if(btn){measure(btn.dataset.show);$('chartTitle').scrollIntoView({block:'nearest'})}};
+$('scrub').oninput=e=>focus(Number(e.target.value));
+$('next').onclick=()=>focus(pos+1);$('prev').onclick=()=>focus(pos-1);$('latest').onclick=()=>focus(groups.length-1);
+$('bars').onclick=e=>{
+ if(!chartGeometry)return;
+ const x=e.clientX-$('bars').getBoundingClientRect().left;
+ focus(viewStart+Math.min(viewCount-1,Math.max(0,Math.floor((x-chartGeometry.left)/chartGeometry.dx))));
+};
+// Convert local NIFTY records to the same compact structure as the Python adapter.
+// Only the standalone viewer exposes these controls. Files remain in the current page.
+let sessions=new Map();
+function parseNumber(value,positive=false){
+ const str=String(value??'').trim().replaceAll(',','');
+ if(!positive&&/^(?:|—|-|na|n\/a|null)$/i.test(str))return null;
+ if(!/^\d+(?:\.\d+)?$/.test(str)||Number(str)>1e12||(positive&&Number(str)<=0))throw Error();
+ return Number(str);
+}
+function asDay(s){
+ const m=/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(String(s));
+ if(m){
+  const n='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].toLowerCase())+1;
+  s=m[3]+'-'+String(n).padStart(2,'0')+'-'+m[1].padStart(2,'0');
+ }
+ if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d$/.test(s)||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s)throw Error();
+ return s;
+}
+function leg(d){
+ if(d.underlying&&!['NIFTY','NIFTY 50'].includes(String(d.underlying).trim().toUpperCase()))throw Error();
+ return {oi:parseNumber(d.openInterest),volume:parseNumber(d.totalTradedVolume),
+   ltp:parseNumber(d.lastPrice),bid:parseNumber(d.bidQty),ask:parseNumber(d.askQty),
+   buy:parseNumber(d.totalBuyQuantity),sell:parseNumber(d.totalSellQuantity)};
+}
+function processRecords(inputs){
+ const parsed=new Map();
+ for(const doc of inputs){
+  const {timestamp,underlyingValue,data:rows,expiryDates}=doc.records;
+  const stamp=/^(\S+?)[ T]([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?: IST|\+05:30)?$/.exec(timestamp);
+  if(!stamp||!Array.isArray(rows)||!rows.length)throw Error();
+  const day=asDay(stamp[1]),time=stamp.slice(2).join(':'),spot=parseNumber(underlyingValue,true);
+  for(const r of rows){
+   const expiries=new Set([r.expiryDate,r.CE?.expiryDate,r.PE?.expiryDate].filter(Boolean).map(asDay));
+   if(!expiries.size&&expiryDates?.length===1)expiries.add(asDay(expiryDates[0]));
+   if(expiries.size!==1)throw Error();
+   const expiry=[...expiries][0],id=day+' / '+expiry;
+   if(day>expiry)throw Error();
+   if(!parsed.has(id))parsed.set(id,{day,expiry,frames:new Map(),sample:!!doc.example});
+   const obj=parsed.get(id);
+   if(obj.sample!==!!doc.example)throw Error();
+   if(!obj.frames.has(time))obj.frames.set(time,{spot,time,rows:new Map()});
+   const frame=obj.frames.get(time),strike=parseNumber(r.strikePrice,true);
+   if(frame.spot!==spot||frame.rows.has(strike)||frame.rows.size>=2500)throw Error();
+   frame.rows.set(strike,[leg(r.CE||{}),leg(r.PE||{})]);
+  }
+ }
+ if(!parsed.size)throw Error();
+ return parsed;
+}
+function point(frame,before){
+ const p={time:frame.time,spot:frame.spot,n:frame.rows.size,
+   diffN:new Set([...frame.rows.keys(),...(before?[...before.rows.keys()]:[])]).size,
+   secs:before?seconds(frame.time)-seconds(before.time):null};
+ for(const k of Object.keys(names))p[k]=[0,0,0];
+ function collect(k,pair){
+  if(pair.every(numeric)){p[k][0]+=pair[0];p[k][1]+=pair[1];p[k][2]++}
+ }
+ for(const [strike,legs] of frame.rows){
+  for(const k of ['buy','sell','bid','ask'])collect(k,legs.map(l=>l[k]));
+  const old=before?.rows.get(strike);
+  if(!old)continue;
+  for(const field of ['oi','volume']){
+   const amounts=legs.map((l,i)=>{
+    if(l[field]===null||old[i][field]===null)return null;
+    const v=l[field]-old[i][field];
+    if((v<0&&field==='volume')||(v!==0&&!l.ltp))return null;
+    return v*(l.ltp||0);
+   });
+   if(!amounts.every(numeric))continue;
+   if(field==='volume')collect('turn',amounts);
+   else{
+    collect('added',amounts.map(v=>Math.max(0,v)));
+    collect('released',amounts.map(v=>Math.max(0,-v)));
+    collect('net',amounts);
+   }
+  }
+ }
+ for(const k of Object.keys(names)){
+  if(!p[k][2])p[k]=[null,null,0];
+  else for(const i of [0,1])p[k][i]=+p[k][i].toFixed(5);
+ }
+ return p;
+}
+function showRecords(){
+ const series=sessions.get($('series').value);
+ if(!series)return;
+ const ordered=Array.from(series.frames.values()).sort((a,b)=>seconds(a.time)-seconds(b.time));
+ const m=Number($('lots').value);
+ const enabled=Number.isInteger(m)&&m>0&&m<=100000;
+ const result={version:1,day:series.day,expiry:series.expiry,source:series.sample?'Fictional replay':'Imported snapshot',
+   multiplier:enabled?m:1,moneyEnabled:enabled,stale:false,points:ordered.map((f,i)=>point(f,ordered[i-1]))};
+ validate(result);data=result;display();
+ $('tag').textContent=series.sample?'Fictional replay':'Saved NSE data';
+ $('unitHelp').textContent=(enabled?'':'Enter 1 for individual units or the correct lot size for contracts. ')+
+   (ordered.length<2?'Select two or more snapshot times together to measure changes.':'Files stay in your browser.');
+}
+$('series').onchange=()=>{$('lots').value='';showRecords()};
+$('lots').oninput=()=>showRecords();
+$('load').onchange=async e=>{
+ const files=[...e.target.files];if(!files.length)return;
+ try{
+  if(files.reduce((sum,f)=>sum+f.size,0)>12*1024*1024)throw Error();
+  const inputs=(await Promise.all(files.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))))).flat();
+  if(inputs.length===1&&inputs[0].version===1){
+   const candidate=inputs[0];validate(candidate);
+   data=candidate;display();$('importBox').hidden=true;sessions.clear();
+  }else{
+   const parsed=processRecords(inputs);
+   const choices=[...parsed.keys()].sort();
+   for(const series of parsed.values())if(series.frames.size>10000||[...series.frames.values()].some(f=>f.spot>1e9))throw Error();
+   sessions=parsed;
+   $('series').replaceChildren(...choices.map(id=>new Option(id,id)));
+   $('series').value=choices.find(id=>id.startsWith(choices.at(-1).slice(0,10)));
+   $('lots').value='';
+   $('importBox').hidden=false;showRecords();
+  }
+  $('reset').hidden=false;
+ }catch{word('warning','Choose one exported History JSON or NIFTY records JSON snapshots with distinct times, up to 12 MB total.')}
+ e.target.value='';
+};
+$('reset').onclick=()=>{data=raw;display();$('reset').hidden=true;$('importBox').hidden=true;sessions.clear()};
+validate(raw);
+let saved=null;
+if(embedded){
+ try{saved=JSON.parse(sessionStorage.getItem(pref))}catch{}
+ if([0,60,180,300].includes(saved?.period))period=saved.period;
+}
+display();
+if(saved && Object.hasOwn(names,saved.key) && !(data.moneyEnabled===false&&money(saved.key))){
+ measure(saved.key);
+ const index=groups.findIndex(g=>g.time===saved.time);
+ if(index>=0)focus(index);
+}
+for(const type of ['click','input','change'])document.addEventListener(type,e=>{
+ if(e.target.closest('button,#book,#bars,#scrub')||type==='click')remember()
+});
+window.addEventListener('resize',drawChart);
+</script></body></html>
+
+"""
+
+# All money is stored in INR. Positive and released OI amounts are magnitudes.
+KEYS = ("turn", "added", "released", "net", "buy", "sell", "bid", "ask", "buyOrders", "sellOrders")
+BOOK = (
+    ("buy", "buy_qty"),
+    ("sell", "sell_qty"),
+    ("bid", "bid_qty"),
+    ("ask", "ask_qty"),
+    ("buyOrders", "buy_orders"),
+    ("sellOrders", "sell_orders"),
+)
+
+
+def key(frame):
+    return (frame.origin, frame.expiry, frame.stamp.date(), frame.clock_kind)
+
+
+def snapshot(frame, previous=None):
+    """Keep the current full-chain baseline separate from the user's display filter."""
+    if previous is not None and (key(frame) != key(previous) or frame.stamp <= previous.stamp):
+        previous = None
+    old = {r.strike: r for r in previous.rows} if previous else {}
+    return {
+        "time": frame.stamp.strftime("%H:%M:%S"),
+        "spot": frame.spot,
+        "n": len(frame.rows),
+        "diffN": len(set(old).union(r.strike for r in frame.rows)),
+        "secs": int(
+            (frame.stamp.replace(microsecond=0) - previous.stamp.replace(microsecond=0)).total_seconds()
+        )
+        if previous
+        else None,
+        **compare(frame.rows, old),
+    }
+
+
+def compare(rows, prior):
+    """Never compare one side on a wider strike universe than its counterpart."""
+    sums = {k: [0.0, 0.0, 0] for k in KEYS}
+
+    def collect(name, a, b):
+        pair = sums[name]
+        pair[0] += a
+        pair[1] += b
+        pair[2] += 1
+
+    for row in rows:
+        for k, attr in BOOK:
+            a, b = getattr(row.ce, attr), getattr(row.pe, attr)
+            if a is not None and b is not None:
+                collect(k, a, b)
+        prev = prior.get(row.strike)
+        if prev is None:
+            continue
+        legs = [(row.ce, prev.ce), (row.pe, prev.pe)]
+        # A zero increment costs zero even for strikes with no print.
+        for raw, kind in (("oi", "oi"), ("volume", "turn")):
+            values = []
+            for new, was in legs:
+                x, y = getattr(new, raw), getattr(was, raw)
+                if x is None or y is None or (kind == "turn" and x < y):
+                    break
+                if x != y and (new.ltp is None or new.ltp <= 0):
+                    break
+                values.append((x - y) * (new.ltp or 0))
+            if len(values) != 2:
+                continue
+            if kind == "turn":
+                collect(kind, *values)
+            else:
+                collect("added", *(max(0, v) for v in values))
+                collect("released", *(max(0, -v) for v in values))
+                collect("net", *values)
+    return {k: [round(a, 5), round(b, 5), n] if n else [None, None, 0] for k, (a, b, n) in sums.items()}
+
+
+def replay(frames):
+    ordered = sorted(frames, key=lambda f: f.stamp)
+    if not ordered:
+        return []
+    out = []
+    prev = None
+    for frame in ordered:
+        if key(frame) != key(ordered[-1]):
+            continue
+        if prev and frame.stamp.replace(microsecond=0) == prev.stamp.replace(microsecond=0):
+            raise ValueError("Duplicate timestamp in history.")
+        out.append(snapshot(frame, prev))
+        prev = frame
+    return out
+
+
+def pack(points, day, expiry, source, multiplier, stale=False):
+    enabled = multiplier is not None
+    if not enabled:
+        multiplier = 1
+        points = [dict(p, **{k: [None, None, 0] for k in KEYS[:4]}) for p in points]
+    if not math.isfinite(multiplier) or not 1 <= multiplier <= 100000 or int(multiplier) != multiplier:
+        raise ValueError("Invalid premium quantity multiplier.")
+    if not points:
+        raise ValueError("Empty history.")
+    return {
+        "version": 1,
+        "day": str(day),
+        "expiry": str(expiry),
+        "source": source,
+        "moneyEnabled": enabled,
+        "multiplier": int(multiplier),
+        "stale": bool(stale),
+        "points": points,
+    }
+
+
+def payload_json(data):
+    return (
+        json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        .replace("<", r"\u003c")
+        .replace(">", r"\u003e")
+        .replace("&", r"\u0026")
+    )
+
+
+def render(data, embedded=True):
+    source = DASHBOARD_TEMPLATE
+    return source.replace("__EMBED__", "true" if embedded else "false").replace(
+        "__DATA__", payload_json(data)
+    )
+
+
+def history_csv(data):
+    buf = io.StringIO(newline="")
+    w = csv.writer(buf)
+    w.writerow(
+        [
+            "date_ist",
+            "time_ist",
+            "expiry",
+            "spot",
+            "elapsed_seconds",
+            "strikes",
+            "interval_strikes",
+            "units_per_volume_and_oi",
+        ]
+        + [
+            k + suffix
+            for k in KEYS
+            for suffix in (
+                ("_ce_inr", "_pe_inr", "_paired") if k in KEYS[:4] else ("_ce", "_pe", "_paired")
+            )
+        ]
+    )
+    for p in data["points"]:
+        values = [
+            data["day"],
+            p["time"],
+            data["expiry"],
+            p["spot"],
+            p["secs"],
+            p["n"],
+            p["diffN"],
+            data["multiplier"] if data["moneyEnabled"] else None,
+        ]
+        for k in KEYS:
+            a, b, n = p[k]
+            scale = data["multiplier"] if k in KEYS[:4] else 1
+            values.extend([None if x is None else round(x * scale, 5) for x in (a, b)] + [n])
+        w.writerow(values)
+    return buf.getvalue().encode("utf-8-sig")
+
+# 1. Edit defaults here. No market network requests are made here.
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
-INDEX_KEY = "NSE_INDEX|Nifty 50"
+
 DEFAULT_RANGE = 500
 WINDOWS = [150, 250, 500, 750, 1000, 1500, 0]
 DEFAULT_CE, DEFAULT_PE = 128.0, 128.0
-POLL_START, POLL_END = clock(9, 15), clock(15, 30)
-MAX_UPLOAD = 10 * 1024 * 1024
+MAX_UPLOAD = 24 * 1024 * 1024
 DEMO_DAY = date(2026, 12, 28)
 DEMO_EXPIRIES = (date(2026, 12, 29), date(2027, 1, 5))
 DEMO_SPOTS = (
@@ -108,7 +775,7 @@ class Frame:
     stamp: datetime  # aware, IST
     spot: float
     rows: tuple[Row, ...]  # full, sorted snapshot
-    origin: str  # demo, file or broker
+    origin: str  # demo or file
     clock_kind: str = "snapshot"
     notice: str = ""
 
@@ -186,6 +853,8 @@ def d_percent(row):
 
 
 def make_frame(expiry, stamp, spot, rows, origin, clock_kind="snapshot"):
+    if not 0 < float(spot) <= 1e9:
+        raise ValueError("Check the NIFTY 50 spot value.")
     ordered = tuple(sorted(rows, key=lambda r: r.strike))
     if not ordered:
         raise ValueError("No option rows for this expiry.")
@@ -297,8 +966,8 @@ def demo(expiry, step):
             aq * 20,
             bq * 146,
             aq * 149,
-            round(bq * 0.74),
-            round(aq * 0.69),
+            None,
+            None,
         )
 
     return make_frame(
@@ -337,7 +1006,13 @@ def read_nse(blob):
     payload = json.loads(blob.decode("utf-8-sig"))
     frames = []
     for doc in payload if isinstance(payload, list) else [payload]:
+        if not isinstance(doc, dict) or "records" not in doc:
+            raise ValueError(
+                "Select NSE records JSON. For a chart export, open the HTML viewer and load History JSON."
+            )
         data = doc["records"]
+        if str(data.get("symbol") or "NIFTY").upper() not in ("NIFTY", "NIFTY 50"):
+            raise ValueError("Only NIFTY 50 is supported.")
         stamp = parse_time(data["timestamp"])
         groups = {}
         for item in data["data"]:
@@ -353,7 +1028,16 @@ def read_nse(blob):
             row = Row(num(item["strikePrice"], required=True), nse_leg(ce), nse_leg(pe))
             groups.setdefault(days.pop(), []).append(row)
         for expiry, rows in groups.items():
-            frames.append(make_frame(expiry, stamp, data["underlyingValue"], rows, "file", "source"))
+            frames.append(
+                make_frame(
+                    expiry,
+                    stamp,
+                    data["underlyingValue"],
+                    rows,
+                    "demo" if doc.get("example") else "file",
+                    "source",
+                )
+            )
     return frames
 
 
@@ -469,11 +1153,11 @@ def read_wide(grid, expiry, stamp, spot):
         raise ValueError("Expected OI and LTP on each side of Strike.")
     rows = []
     for line in grid[head + 1 :]:
-        if any(c.strip().lower() in ("total", "totals") for c in line):
+        if any(c.strip().lower() in ("total", "totals", "tot") for c in line):
             continue
         if len(line) < len(titles) and any(titles[len(line) :]):
             raise ValueError("Missing columns in wide CSV. Check delimiters and alignment.")
-        if not line[mid].strip():
+        if line[mid].strip() in ("", "-", "—"):
             continue
 
         def leg(cols, line=line):
@@ -533,183 +1217,6 @@ def timeline(frames):
     return {day: [v[t] for t in sorted(v)] for day, v in sorted(indexed.items())}
 
 
-class FeedError(Exception):
-    """Safe message to display without request headers or provider response bodies."""
-
-
-def broker_get(token, endpoint, **params):
-    if endpoint not in ("contract", "chain", "quotes"):
-        raise FeedError("Unknown market-data request.")
-    try:
-        response = requests.get(
-            (
-                "https://api.upstox.com/v2/market-quote/quotes"
-                if endpoint == "quotes"
-                else "https://api.upstox.com/v2/option/" + endpoint
-            ),
-            headers={"Accept": "application/json", "Authorization": "Bearer " + token},
-            params={"instrument_key": INDEX_KEY, **params},
-            timeout=(4, 12),
-            allow_redirects=False,
-        )
-        if response.status_code in (401, 403):
-            raise FeedError("Upstox denied access. Check the local token and data permissions.")
-        if response.status_code == 429:
-            raise FeedError("Upstox rate limit reached. Wait before refreshing.")
-        if response.status_code != 200:
-            raise FeedError(f"Upstox returned HTTP {response.status_code}.")
-        obj = response.json()
-        if (
-            obj.get("status") != "success"
-            or not isinstance(obj.get("data"), dict if endpoint == "quotes" else list)
-            or not obj["data"]
-        ):
-            raise FeedError("No usable data returned by Upstox.")
-        return obj["data"]
-    except (requests.RequestException, ValueError, AttributeError, UnicodeError):
-        raise FeedError("No valid Upstox response. Check the connection and access token.") from None
-
-
-def broker_expiries(token):
-    try:
-        days = sorted({parse_date(d["expiry"]) for d in broker_get(token, "contract")})
-        days = [d for d in days if d >= now_ist().date()]
-        if not days:
-            raise ValueError
-        return days
-    except (KeyError, TypeError, ValueError):
-        raise FeedError("No valid current NIFTY expiries in the contract response.") from None
-
-
-def full_depth(token, payload):
-    """The chain alone has best sizes. Full quotes supply summed quantities and order counts."""
-    keys = sorted(
-        {
-            opt["instrument_key"]
-            for item in payload
-            for opt in (item.get("call_options"), item.get("put_options"))
-            if opt
-            and isinstance(opt.get("instrument_key"), str)
-            and re.fullmatch(r"NSE_FO[|][0-9]+", opt["instrument_key"])
-        }
-    )
-    quotes = {}
-    for i in range(0, len(keys), 180):
-        block = broker_get(token, "quotes", instrument_key=",".join(keys[i : i + 180]))
-        for q in block.values():
-            if isinstance(q, dict) and q.get("instrument_token") in keys:
-                quotes[q["instrument_token"]] = q
-    return quotes
-
-
-def order_count(quote, side):
-    levels = (quote.get("depth") or {}).get(side)
-    if not isinstance(levels, list) or not levels:
-        return None
-    counts = [num(x.get("orders")) for x in levels[:5]]
-    return sum(counts) if None not in counts else None
-
-
-def broker_frame(token, expiry):
-    payload = broker_get(token, "chain", expiry_date=expiry.isoformat())
-
-    notice = ""
-    quotes = {}
-    try:
-        if setting("FULL_DEPTH", "true").lower() not in ("false", "no", "0"):
-            quotes = full_depth(token, payload)
-    except (FeedError, KeyError, TypeError, ValueError, AttributeError):
-        notice = "Full quotes unavailable for this poll. Order counts and total quantities are omitted."
-
-    def leg(opt):
-        opt = opt or {}
-        md = opt.get("market_data") or {}
-        oi = num(md.get("oi"))
-        quote = quotes.get(opt.get("instrument_key")) or {}
-        return Leg(
-            oi,
-            percent(oi, prior=num(md.get("prev_oi"))),
-            num(md.get("ltp")),
-            num((opt.get("option_greeks") or {}).get("iv")),
-            num(md.get("volume")),
-            num(md.get("bid_price")),
-            num(md.get("ask_price")),
-            num(md.get("bid_qty")),
-            num(md.get("ask_qty")),
-            num(quote.get("total_buy_quantity")),
-            num(quote.get("total_sell_quantity")),
-            order_count(quote, "buy"),
-            order_count(quote, "sell"),
-        )
-
-    try:
-        rows = []
-        spots = []
-        for obj in payload:
-            if parse_date(obj["expiry"]) != expiry or obj.get("underlying_key") != INDEX_KEY:
-                raise ValueError
-            spots.append(num(obj["underlying_spot_price"], required=True))
-            rows.append(
-                Row(
-                    num(obj["strike_price"], required=True),
-                    leg(obj.get("call_options")),
-                    leg(obj.get("put_options")),
-                )
-            )
-        if max(spots) != min(spots):
-            raise ValueError
-        return replace(
-            make_frame(expiry, now_ist(), spots[0], rows, "broker", "received"), notice=notice
-        )
-    except (KeyError, ValueError, AttributeError, TypeError, OverflowError):
-        raise FeedError("Inconsistent NIFTY quote, strike or expiry in the broker response.") from None
-
-
-def in_window(dt):
-    dt = dt.astimezone(IST)
-    return dt.weekday() < 5 and POLL_START <= dt.time() <= POLL_END
-
-
-def retryable(message):
-    return any(text in message for text in ("No valid Upstox response", "HTTP 5", "rate limit"))
-
-
-def refresh_feed(state, token, expiry, enabled, seconds, manual):
-    """Keep the chain pair for the table, with bounded retry after transient failures."""
-    now = now_ist()
-    if state.get("contract") != (expiry, now.date()):
-        state.clear()
-        state["contract"] = expiry, now.date()
-    due = time.monotonic() - state.get("attempt", -1e12) >= seconds
-    if (
-        manual
-        or "attempt" not in state
-        or (
-            enabled
-            and due
-            and in_window(now)
-            and (
-                not state.get("error")
-                or (state.get("retry") and time.monotonic() >= state.get("retry_at", 0))
-            )
-        )
-    ):
-        state["attempt"] = time.monotonic()
-        try:
-            latest = broker_frame(token, expiry)
-            state["previous"], state["current"] = state.get("current"), latest
-            state.pop("error", None)
-            state["failures"] = 0
-            state["retry"] = False
-        except FeedError as exc:
-            state["error"] = str(exc)
-            state["failures"] = 1 if manual else state.get("failures", 0) + 1
-            state["retry"] = retryable(str(exc)) and state["failures"] < 4
-            state["retry_at"] = time.monotonic() + max(60, seconds) * 2 ** (state["failures"] - 1)
-    return state.get("current"), state.get("previous"), state.get("error")
-
-
-# 3. Presentation shared by Streamlit and the offline HTML export.
 CSS = """
 .nc {
  --ink:#142c3e; --muted:#51667a; --line:#dfe7ed; --ce:#007d52; --pe:#c23345;
@@ -835,9 +1342,9 @@ def wrap(html):
 
 def header(frame, atm, file_mode, error=False):
     demo_mode = frame.origin == "demo"
-    label = "Sample data" if demo_mode else "Imported data" if file_mode else "Upstox API"
+    label = "Sample data" if demo_mode else "Imported data" if file_mode else "NSE file"
     if error:
-        label = "Stale · last good response"
+        label = "Check timestamp"
     tag = "err" if error else "demo" if demo_mode else ""
     clock_text = {
         "simulated": "Simulated",
@@ -1158,40 +1665,13 @@ def html_report(panels, title, status):
 
 
 # 4. Streamlit controls. Changes to layout never create phantom OI updates.
-def setting(name, default=""):
-    value = os.getenv(name)
-    if value is None:
-        try:
-            value = st.secrets.get(name, default)
-        except (FileNotFoundError, KeyError):
-            value = default
-    return str(value).strip()
-
-
-def live_multiplier():
-    value = setting("LIVE_MULTIPLIER", "1")
-    return (
-        int(value)
-        if value.isascii() and value.isdigit() and len(value) <= 6 and 1 <= int(value) <= 100000
-        else None
-    )
-
-
-def access_token():
-    return setting("UPSTOX_ACCESS_TOKEN")
-
-
-def restore_baseline(blob):
-    return replace(read_flat(csv_grid(blob))[0], origin="broker")
-
-
 def flow_panel(data, archive=False):
     title = f"NIFTY_{data['day']}_{data['expiry']}"
-    st.iframe(flow.render(data), height="content", alt="NIFTY call and put flow history")
+    st.iframe(render(data), height="content", alt="NIFTY call and put flow history")
     with st.container(horizontal=True):
         st.download_button(
             "History CSV",
-            flow.history_csv(data),
+            history_csv(data),
             title + "_flow.csv",
             "text/csv",
             icon=":material/download:",
@@ -1199,7 +1679,7 @@ def flow_panel(data, archive=False):
         )
         st.download_button(
             "Interactive snapshot",
-            flow.render(data, False).encode(),
+            render(data, False).encode(),
             title + "_flow.html",
             "text/html",
             icon=":material/monitoring:",
@@ -1207,7 +1687,7 @@ def flow_panel(data, archive=False):
         )
         st.download_button(
             "History JSON",
-            flow.payload_json(data).encode(),
+            payload_json(data).encode(),
             title + "_flow.json",
             "application/json",
             icon=":material/save_alt:",
@@ -1219,246 +1699,413 @@ def flow_panel(data, archive=False):
         )
 
 
-def live_points(frame, feed, store):
-    # Store a point only on a successful new receipt and once per Streamlit script cycle.
-    if frame.stamp == feed.get("logged"):
-        return feed["points"], feed["history_note"]
-    note = ""
-    points = []
-    if in_window(frame.stamp):
+# 5. Private sessions. Only explicit uploads and an optional local folder.
+LIMIT_ROWS = 160000
+MAX_UNPACKED = 64 * 1024 * 1024
+STAMPED = re.compile(
+    r"(SAMPLE_)?NIFTY_(\d{4}-\d\d-\d\d)_(\d{6})_(\d{4}-\d\d-\d\d)_([0-9]+(?:\.[0-9]+)?)\.csv",
+    re.IGNORECASE,
+)
+RECOGNIZED_ERRORS = (
+    ValueError,
+    TypeError,
+    KeyError,
+    IndexError,
+    AttributeError,
+    UnicodeError,
+    csv.Error,
+    OSError,
+    EOFError,
+    OverflowError,
+    zlib.error,
+    RecursionError,
+)
+
+
+def file_metadata(name):
+    m = STAMPED.fullmatch(name)
+    if not m:
+        return None
+    fake, day, ts, exp, spot = m.groups()
+    return (
+        parse_date(exp),
+        parse_time(day + " " + ts[:2] + ":" + ts[2:4] + ":" + ts[4:]),
+        num(spot, required=True),
+        bool(fake),
+    )
+
+
+def series_id(f):
+    return (f.stamp.date().isoformat(), f.expiry.isoformat(), f.origin, f.clock_kind)
+
+
+def session_label(sid):
+    day, exp, origin, kind = sid
+    return (
+        f"{day} · expiry {exp} · "
+        + ("sample " if origin == "demo" else "")
+        + {
+            "manual": "CSV",
+            "source": "JSON",
+            "simulated": "replay",
+            "snapshot": "flat CSV",
+            "received": "archive",
+        }.get(kind, "archive")
+    )
+
+
+def merge_frames(existing, new):
+    """Copy on write. Never partially commit a batch with conflicting readings."""
+    merged = {k: dict(v) for k, v in existing.items()}
+    count = 0
+    for frame in new:
+        sid = series_id(frame)
+        table = merged.setdefault(sid, {})
+        t = frame.stamp.strftime("%H:%M:%S")
+        if t in table:
+            # Streamlit redefines dataclasses when rerunning a module.
+            if csv_bytes([table[t]]) != csv_bytes([frame]):
+                raise ValueError(
+                    "Two different snapshots have the same second. Verify time, spot and expiry before adding them."
+                )
+            continue
+        table[t] = frame
+        count += 1
+    if sum(len(f.rows) for table in merged.values() for f in table.values()) > LIMIT_ROWS or any(
+        len(v) > 10000 for v in merged.values()
+    ):
+        raise ValueError("Session capacity reached. Save your session before starting another one.")
+    return merged, count
+
+
+def archive_bytes(frames, multiplier):
+    """A portable, compressed CSV, never an executable object."""
+    if not frames or len({series_id(f) for f in frames}) != 1:
+        raise ValueError("Choose one series to save.")
+    prefix = f"NIFTY_FLOW_3,{multiplier or 0}\n".encode()
+    raw = prefix + csv_bytes(frames)
+    if len(raw) > MAX_UNPACKED:
+        raise ValueError("Session exceeds the restore limit. Export a shorter series.")
+    packed = gzip.compress(raw, compresslevel=3, mtime=0)
+    if len(packed) > MAX_UPLOAD:
+        raise ValueError("Archive is too large to restore in one upload.")
+    return packed
+
+
+def decode_file(name, blob, meta=None):
+    if not blob or len(blob) > MAX_UPLOAD:
+        raise ValueError("Choose a nonempty file up to 24 MB.")
+    lower = name.lower()
+    if lower.endswith(".csv") and re.search(
+        r"(?:BANKNIFTY|FINNIFTY|MIDCPNIFTY|NIFTYNXT50|SENSEX)", name, re.IGNORECASE
+    ):
+        raise ValueError("Choose NIFTY 50 only. The filename identifies another index.")
+    if lower.endswith(".gz"):
+        with gzip.GzipFile(fileobj=io.BytesIO(blob)) as stream:
+            raw = stream.read(MAX_UNPACKED + 1)
+        if len(raw) > MAX_UNPACKED:
+            raise ValueError("Archive exceeds 64 MB after unpacking.")
+        header, _, csvdata = raw.partition(b"\n")
+        check = re.fullmatch(rb"NIFTY_FLOW_3,(\d{1,6})", header)
+        if not check or int(check[1]) > 100000:
+            raise ValueError("Choose a session saved by NIFTY Flow.")
+        frames = read_flat(csv_grid(csvdata))
+        if len({series_id(f) for f in frames}) != 1:
+            raise ValueError("Invalid session contents.")
+        return frames, int(check[1]) or None
+    if lower.endswith(".json"):
+        return read_nse(blob), None
+    if not lower.endswith(".csv"):
+        raise ValueError("Expected CSV, JSON or a saved session.")
+    grid = csv_grid(blob)
+    if not grid:
+        raise ValueError("Empty CSV.")
+    if not is_wide(grid):
+        return read_flat(grid), None
+    props = meta or file_metadata(name)
+    if not props:
+        raise ValueError("Enter spot, expiry and timestamp for the wide CSV.")
+    expiry, stamp, spot, demo_file = props
+    if not stamp or not expiry or not spot:
+        raise ValueError("Each wide file requires a time, expiry and spot.")
+    frames = read_wide(grid, expiry, stamp, spot)
+    if demo_file:
+        frames = [replace(f, origin="demo") for f in frames]
+    return frames, 1 if demo_file else None
+
+
+def add_batch(state, batch):
+    incoming = []
+    scales = dict(state.get("scales", {}))
+    for name, blob, meta in batch:
+        items, multiplier = decode_file(name, blob, meta)
+        if not items:
+            raise ValueError("The file has no option rows.")
+        if multiplier:
+            for sid in {series_id(f) for f in items}:
+                if scales.get(sid) not in (None, multiplier):
+                    raise ValueError(
+                        "Conflicting units for an existing session. Check the correct lot size."
+                    )
+                scales[sid] = multiplier
+        incoming.extend(items)
+    if not incoming:
+        raise ValueError("Select a file to add.")
+    merged, count = merge_frames(state.get("chains", {}), incoming)
+    active = series_id(max(incoming, key=lambda f: f.stamp))
+    state.update(chains=merged, scales=scales, active=active)
+    return count
+
+
+def scan_folder(state, folder):
+    """Process local files once per successful revision. No network access."""
+    folder = Path(folder)
+    if not folder.is_dir() or folder.is_symlink():
+        return 0, 1
+    seen = state.setdefault("seen", {})
+    added = errors = 0
+    for item in sorted(folder.iterdir()):
+        if item.is_symlink() or not item.is_file() or item.suffix.lower() not in (".csv", ".json"):
+            continue
         try:
-            points, added = store.append(frame, lambda f: csv_bytes([f]), restore_baseline)
-            note = (
-                "Recorded in PostgreSQL."
-                if store.url
-                else "Recorded on this server. Cloud files can be reset."
-            )
-            if not added:
-                note += " Readings less than 10 seconds apart share one chart point."
-        except Exception:  # noqa: BLE001 - keep storage credentials out of UI and logs
-            note = "History storage failed. This session is in memory. Download History JSON before closing."
-    else:
-        note = "Outside the automatic capture window. This reading is excluded from saved history."
-        try:
-            points = store.read(frame.stamp.date(), frame.expiry)
-        except Exception:  # noqa: BLE001 - keep storage credentials out of UI and logs
-            note += " History storage is unavailable."
-    if not points:
-        points = feed.get("points", [])[:]
-        prev = feed.get("previous")
-        if not points or points[-1]["time"] < frame.stamp.strftime("%H:%M:%S"):
-            points.append(flow.snapshot(frame, prev if points else None))
-    feed.update(logged=frame.stamp, points=points, history_note=note)
-    return points, note
+            stat = item.stat()
+            mark = (stat.st_size, stat.st_mtime_ns)
+            if mark == seen.get(item.name):
+                continue
+            if stat.st_size > MAX_UPLOAD:
+                raise ValueError
+            content = item.read_bytes()
+            # A writer should atomically rename completed readings into the folder.
+            if len(content) != stat.st_size or item.stat().st_mtime_ns != stat.st_mtime_ns:
+                continue
+            added += add_batch(state, [(item.name, content, None)])
+            seen[item.name] = mark
+        except RECOGNIZED_ERRORS:
+            errors += 1
+    return added, errors
 
 
-def metadata_controls():
-    price = st.number_input("Underlying spot", min_value=0.01, value=None, format="%.2f")
-    day = st.date_input("Expiry date", value=None)
-    stamp = st.text_input("Snapshot time (IST)", placeholder="YYYY-MM-DD HH:MM:SS")
-    if price is None or not day or not stamp.strip():
-        st.stop()
-    return day, parse_time(stamp), price
-
-
-def upload_controls(pasting):
-    if pasting:
-        text = st.text_area(
-            "Original table rows",
-            height=180,
-            max_chars=500000,
-            placeholder="Paste data rows without headers",
-        )
-        day, stamp, price = metadata_controls()
-        if not text.strip():
-            st.stop()
-        return timeline(read_paste(text, day, stamp, price))
+def add_controls(state):
+    version = state.get("version", 0)
     files = st.file_uploader(
-        "NIFTY data",
-        type=["csv", "json"],
+        "Add snapshots or restore session",
+        type=["csv", "json", "gz"],
         accept_multiple_files=True,
-        help="One or more flat CSV or records JSON snapshots, or one wide calls/puts CSV. Max 10 MB total.",
+        key=f"files_{version}",
+        help="Select NIFTY 50 option-chain CSV files, records JSON, a flat CSV or a saved .gz session. Up to 24 MB per batch.",
     )
     if not files:
-        st.stop()
+        return
     if sum(f.size for f in files) > MAX_UPLOAD:
-        raise ValueError("Files exceed 10 MB in total.")
-    frames = []
-    for f in files:
-        blob = f.getvalue()
-        if f.name.lower().endswith(".json"):
-            frames.extend(read_nse(blob))
-        else:
-            grid = csv_grid(blob)
-            if not grid:
-                raise ValueError("Empty CSV.")
-            if is_wide(grid):
-                if len(files) > 1:
-                    raise ValueError(
-                        "Load one wide CSV at a time. Export flat CSVs to compare them together."
+        st.warning("The upload must be at most 24 MB in total.")
+        return
+    try:
+        pending = []
+        for i, f in enumerate(files):
+            b = f.getvalue()
+            if f.name.lower().endswith(".csv") and is_wide(csv_grid(b)):
+                info = file_metadata(f.name)
+                if not info:
+                    pending.append(i)
+        with st.form(f"submit_{version}"):
+            meta = {}
+            if pending:
+                st.caption(
+                    "Confirm these files cover one NIFTY 50 expiry. Use the spot and IST time from each snapshot."
+                )
+                prev = state.get("active")
+                expiry = st.date_input(
+                    "CSV expiry",
+                    value=date.fromisoformat(prev[1]) if prev else None,
+                    format="DD/MM/YYYY",
+                )
+                day = st.date_input("Trading date", value=now_ist().date(), format="DD/MM/YYYY")
+                for i in pending:
+                    st.text(files[i].name[:105])
+                    ts = st.text_input(
+                        f"IST time {i + 1}", placeholder="HH:MM:SS", key=f"ts_{version}_{i}"
                     )
-                st.caption("Enter spot, expiry and time from the same snapshot.")
-                frames.extend(read_wide(grid, *metadata_controls()))
-            else:
-                frames.extend(read_flat(grid))
-    return timeline(frames)
+                    spot = st.number_input(
+                        f"NIFTY spot {i + 1}",
+                        min_value=0.01,
+                        value=None,
+                        step=0.05,
+                        format="%.2f",
+                        key=f"spot_{version}_{i}",
+                    )
+                    meta[i] = expiry, day, ts, spot
+                confirm = st.checkbox("These are NIFTY 50 files for the selected date and expiry.")
+            submitted = st.form_submit_button("Add to session", type="primary", width="stretch")
+        if not submitted:
+            return
+        if pending and not confirm:
+            raise ValueError("Please confirm the NIFTY 50 chain and expiry.")
+        raw = []
+        for i, f in enumerate(files):
+            props = None
+            if i in meta:
+                expiry, day, ts, spot = meta[i]
+                if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", ts.strip()):
+                    raise ValueError("Use IST time in HH:MM:SS format.")
+                props = (expiry, parse_time(str(day) + " " + ts.strip()), spot, False)
+            raw.append((f.name, f.getvalue(), props))
+        added = add_batch(state, raw)
+        state.update(
+            version=version + 1,
+            notice=f"Added {added} reading(s)." if added else "Duplicate readings skipped.",
+        )
+        st.rerun()
+    except RECOGNIZED_ERRORS as err:
+        st.error(
+            str(err)
+            if type(err) is ValueError
+            else "Could not read that file. Check the NSE fields and saved format. Existing history is unchanged."
+        )
+
+
+def unit_controls(state, sid):
+    if sid[2] == "demo":
+        return 1
+    prior = state["scales"].get(sid)
+    suffix = "_".join(sid)
+    option = st.selectbox(
+        "Volume and OI units",
+        ["Choose units", "Individual units", "Contracts"],
+        index=0 if not prior else 1 if prior == 1 else 2,
+        key="scale_" + suffix,
+    )
+    mult = None
+    if option == "Contracts":
+        mult = st.number_input(
+            "Units per contract",
+            min_value=1,
+            max_value=100000,
+            value=prior if prior and prior > 1 else None,
+            key="lot_" + suffix,
+        )
+    elif option == "Individual units":
+        mult = 1
+    state["scales"][sid] = mult
+    return mult
 
 
 def streamlit_main():
-    st.set_page_config(page_title="NIFTY Flow", page_icon=":material/candlestick_chart:", layout="wide")
+    st.set_page_config(
+        page_title="NIFTY Flow · NSE", page_icon=":material/candlestick_chart:", layout="wide"
+    )
     st.html("<style>" + CSS + APP_CSS + "</style>")
-    state = st.session_state
-    hint = st.empty()
-    store = History(setting("DATABASE_URL"))
-    archived = None
+    state = st.session_state.setdefault("nse_workspace", {"chains": {}, "scales": {}, "version": 0})
+    local = os.getenv("NIFTY_LOCAL_INBOX", "") == "1"
     with st.sidebar:
         st.html(wrap('<div class="tiny">Workspace &nbsp; / &nbsp; NIFTY 50</div>'))
-        source = st.selectbox(
-            "Data source",
-            [
-                "Sample replay",
-                "Import CSV / JSON",
-                "Paste original table",
-                "Upstox API",
-                "Saved sessions",
-            ],
+        source = st.selectbox("Data source", ["NSE snapshots", "Sample replay"])
+        imported = source == "NSE snapshots"
+        if imported:
+            st.link_button(
+                "Open NSE option chain", "https://www.nseindia.com/option-chain", width="stretch"
+            )
+            st.caption("NIFTY 50 only · Upload authorized files here. No live website connection.")
+            add_controls(state)
+            if local:
+                watching = st.toggle("Check local folder every 30s", value=True)
+                if watching:
+
+                    @st.fragment(run_every=30)
+                    def monitor():
+                        try:
+                            count, failed = scan_folder(state, Path(__file__).parent / "private_inbox")
+                        except OSError:
+                            st.warning("Check that private_inbox is readable.")
+                            return
+                        if count:
+                            state["notice"] = f"Loaded {count} new reading(s) from private_inbox."
+                            st.rerun()
+                        st.caption(f"Local folder checked at {now_ist():%H:%M:%S} IST.")
+                        if failed:
+                            st.warning(
+                                "Check private_inbox and its file names. Incomplete or conflicting files were skipped."
+                            )
+
+                    monitor()
+            if state.get("notice"):
+                st.success(state.pop("notice"))
+            empty = not state["chains"]
+            if not empty:
+                options = sorted(state["chains"], reverse=True)
+                current = state.get("active", options[0])
+                active = st.selectbox(
+                    "Session and expiry",
+                    options,
+                    index=options.index(current),
+                    format_func=session_label,
+                    key=f"session_{state['version']}_{current}",
+                )
+                entries = state["chains"][active]
+                frames = [entries[t] for t in sorted(entries)]
+                expiry = frames[0].expiry
+                multiplier = unit_controls(state, active)
+                stamp = active[0] + "_" + active[1]
+                st.caption(
+                    f"{len(frames)} readings · {frames[0].stamp:%H:%M:%S} to {frames[-1].stamp:%H:%M:%S} IST"
+                )
+                try:
+                    st.download_button(
+                        "Save session",
+                        archive_bytes(frames, multiplier),
+                        f"NIFTY_{stamp}.csv.gz",
+                        "application/gzip",
+                        icon=":material/save_alt:",
+                        width="stretch",
+                        on_click="ignore",
+                    )
+                except ValueError as e:
+                    st.warning(str(e))
+                st.caption(
+                    "Save the selected session before reloading or closing the tab. Reopen the .gz file above to continue."
+                )
+                with st.expander("Manage this session"):
+                    proceed = st.checkbox(
+                        "I have saved any readings I need", key=f"remove_confirm_{active}"
+                    )
+                    if st.button(
+                        "Remove selected session", disabled=not proceed, key=f"remove_button_{active}"
+                    ):
+                        state["chains"].pop(active)
+                        state["scales"].pop(active, None)
+                        state.pop("active", None)
+                        state["version"] += 1
+                        st.rerun()
+        else:
+            empty = False
+            expiry = st.selectbox("Expiry date", DEMO_EXPIRIES, format_func=label_date)
+            frames = [demo(expiry, i) for i in range(len(DEMO_SPOTS))]
+            multiplier = 1
+            st.caption("All sample readings are fictional.")
+    if empty:
+        st.html(
+            wrap("""<div class="top"><div class="brand"><div class="symbol"><i></i><i></i><i></i></div>NIFTY Flow</div>
+        <span class="flag demo">AWAITING NSE FILES</span></div>""")
         )
-        live = source == "Upstox API"
-        pasting = source.startswith("Paste")
-        imported = source.startswith("Import") or pasting
-        if state.get("last_source") != source:
-            state.pop("feed", None)
-            state.pop("expiry_list", None)
-            state["last_source"] = source
-        token, frames = None, None
-        auto, seconds, manual = False, 30, False
-        if source == "Saved sessions":
-            if not access_token():
-                hint.info(
-                    "Saved sessions are available on a configured broker deployment. To review a downloaded history, open the standalone dashboard and select Load history."
-                )
-                st.stop()
-            try:
-                choices = store.dates()
-            except Exception:  # noqa: BLE001 - keep storage credentials out of UI and logs
-                st.error("Saved sessions could not be read. Check the history database settings.")
-                st.stop()
-            if not choices:
-                hint.info(
-                    "There are no recorded broker snapshots yet. Capture a reading in the trading window."
-                )
-                st.stop()
-            day_str, expiry_str = st.selectbox(
-                "Session and expiry", choices, format_func=lambda v: v[0] + " / " + v[1]
+        st.subheader("Start with your NIFTY option chain")
+        st.markdown("""1. Select **NIFTY** and one expiry on the NSE option-chain page. Keep the matching spot and exchange time with your CSV.
+2. Add one or more files in the sidebar. Confirm the date, expiry, IST time and spot for each wide CSV.
+3. Choose the volume and OI units. If the file uses contracts, enter the lot size for that expiry.
+4. Add a later reading to compare CE and PE. Choose **Save session** before closing this tab.""")
+        st.info(
+            "Only the files you add provide market readings. Choose Sample replay in the sidebar to explore the chart with fictional data."
+        )
+        return
+    with st.sidebar:
+        if len(frames) > 1:
+            step = st.select_slider(
+                "Snapshot · IST",
+                options=list(range(len(frames))),
+                value=len(frames) - 1,
+                format_func=lambda i: frames[i].stamp.strftime("%H:%M:%S"),
+                key=f"snap_{series_id(frames[-1])}_{len(frames)}",
             )
-            try:
-                archived = store.read(day_str, expiry_str)
-            except Exception:  # noqa: BLE001 - keep storage credentials out of UI and logs
-                st.error("Could not read this session.")
-                st.stop()
-        elif live:
-            token = access_token()
-            if not token:
-                hint.info(
-                    "Upstox is not configured. Choose Sample replay or Import CSV / JSON in the sidebar to continue without a broker."
-                )
-                st.info(
-                    "Upstox needs a local access token. Set UPSTOX_ACCESS_TOKEN in your environment or .streamlit/secrets.toml, then restart the app."
-                )
-                st.link_button(
-                    "Upstox documentation",
-                    "https://upstox.com/developer/api-documentation/get-pc-option-chain/",
-                )
-                st.stop()
-            if st.button("Reload expiries") or state.get("contract_day") != now_ist().date():
-                state.pop("expiry_list", None)
-            try:
-                if "expiry_list" not in state:
-                    state["expiry_list"] = broker_expiries(token)
-                    state["contract_day"] = now_ist().date()
-                expiries = state["expiry_list"]
-            except FeedError as exc:
-                st.error(str(exc))
-                st.stop()
-        elif imported:
-            try:
-                if pasting:
-                    hint.info(
-                        "Paste only the 12-column body from the original dashboard into the sidebar, then enter the matching spot, expiry and date with time in IST. Use the original column order. Δ OI needs two snapshots."
-                    )
-                else:
-                    hint.info(
-                        "Use the sidebar to load NIFTY snapshots. Try examples/replay.csv, or open a wide calls/puts CSV and supply its spot, expiry and IST timestamp."
-                    )
-                series = upload_controls(pasting)
-                hint.empty()
-                expiries = list(series)
-            except (
-                UnicodeError,
-                json.JSONDecodeError,
-                csv.Error,
-                KeyError,
-                IndexError,
-                TypeError,
-                AttributeError,
-                RecursionError,
-                OverflowError,
-            ):
-                st.error(
-                    "Could not read this file. Check the example headers, JSON keys and UTF-8 encoding."
-                )
-                st.stop()
-            except ValueError as exc:
-                st.error(str(exc))
-                st.stop()
         else:
-            expiries = DEMO_EXPIRIES
-        if archived is not None:
-            with hint.container():
-                flow_panel(
-                    flow.pack(archived, day_str, expiry_str, "Saved broker session", live_multiplier()),
-                    True,
-                )
-            st.stop()
-        expiry = st.selectbox("Expiry date", expiries, format_func=label_date)
-        if live:
-            auto = st.toggle("Auto refresh", True)
-            seconds = st.slider("Refresh interval (seconds)", 30, 120, 30, disabled=not auto)
-            st.caption(
-                "Weekdays 09:15–15:30 IST. Manual refresh works outside this window. Holidays are not detected."
-            )
-            manual = st.button("Refresh now", icon=":material/refresh:", width="stretch")
-            if "feed" not in state:
-                state["feed"] = {}
-        else:
-            frames = series[expiry] if imported else [demo(expiry, i) for i in range(len(DEMO_SPOTS))]
-            if len(frames) > 1:
-                default = len(frames) - 1
-                step = st.select_slider(
-                    "Snapshot · IST",
-                    options=list(range(len(frames))),
-                    value=default,
-                    format_func=lambda i: frames[i].stamp.strftime(
-                        "%d %b %H:%M:%S" if imported else "%H:%M:%S"
-                    ),
-                )
-            else:
-                step = 0
-        multiplier = live_multiplier() if live else 1
-        if imported and frames[step].origin != "demo":
-            units = st.selectbox(
-                "Volume and OI units", ["Choose source units", "Individual units", "Contracts"]
-            )
-            if units == "Contracts":
-                multiplier = st.number_input(
-                    "Units per contract",
-                    min_value=1,
-                    max_value=100000,
-                    value=None,
-                    help="Use the actual lot size for this expiry. Order book quantities are never multiplied.",
-                )
-            elif units == "Choose source units":
-                multiplier = None
+            step = 0
         radius = st.selectbox(
             "Strike window",
             WINDOWS,
@@ -1475,129 +2122,89 @@ def streamlit_main():
             put = st.number_input(
                 "Put reference (₹)", min_value=0.05, value=DEFAULT_PE, step=1.0, format="%.2f"
             )
-        if not live and not imported:
-            st.caption("Sample data is fictional. Move the snapshot slider to compare OI across time.")
 
-    @st.fragment(run_every=seconds if auto and live else None)
-    def display():
-        error = None
-        if live:
-            if state.get("contract_day") != now_ist().date():
-                st.rerun()
-            # Consume a manual refresh once, even if this fragment runs repeatedly.
-            force = state.pop("request_now", False)
-            frame, previous, error = refresh_feed(state["feed"], token, expiry, auto, seconds, force)
-            if error:
-                st.error(
-                    error
-                    + (
-                        " Retry scheduled with backoff during the capture window."
-                        if auto and state["feed"].get("retry")
-                        else " Polling paused. Use Refresh now to retry."
-                    )
-                )
-            if frame is None:
-                return
-        else:
-            frame = frames[step]
-            previous = frames[step - 1] if step else None
-        try:
-            rows, atm = scope(frame, radius)
-        except ValueError as exc:
-            st.warning(str(exc))
-            return
-        title = header(frame, atm, imported, bool(error))
-        st.html(title)
-        if live:
-            status = (
-                "Last successful snapshot. Refresh failed."
-                if error
-                else "Broker receipt time only. Exchange quote age is unknown."
+    frame = frames[step]
+    previous = frames[step - 1] if step else None
+    try:
+        rows, atm = scope(frame, radius)
+    except ValueError as err:
+        st.warning(str(err))
+        return
+    title = header(frame, atm, imported)
+    st.html(title)
+    if frame.origin == "demo":
+        status = "Fictional replay for testing."
+        label = "Fictional replay"
+    else:
+        status = "File snapshot · No automatic website feed. Spot, time and expiry for wide CSVs come from your entries."
+        label = "NSE snapshots"
+        if frame.stamp > now_ist() + timedelta(minutes=2):
+            st.warning("This time is in the future. Verify the date and IST timestamp.")
+    st.caption(status)
+    points = replay(frames[: step + 1])
+    packed = pack(points, frame.stamp.date(), expiry, label, multiplier)
+    panels = [
+        ("Option chain", chain(frame, previous, rows, atm, style == "Classic", radius)),
+        ("OI profile", profile(rows, atm)),
+        ("Volume & spreads", book(rows, atm)),
+        ("Premium finder", watch(frame, (call, put))),
+    ]
+    tabs = st.tabs(["CE vs PE"] + [p[0] for p in panels])
+    with tabs[0]:
+        if not multiplier:
+            st.info("Choose volume and OI units in the sidebar to enable rupee estimates.")
+        if len(points) == 1:
+            st.info(
+                "Baseline saved. Add a later reading for the same date and expiry to calculate turnover and OI changes."
             )
-            if not error and auto and not in_window(now_ist()):
-                status += " Auto refresh is outside its time window."
-            if not error and (now_ist() - frame.stamp).total_seconds() > 2 * seconds + 10:
-                status += " The displayed response is older than two refresh intervals."
-            st.caption(status)
-        elif frame.origin == "demo":
-            status = "Fictional sample prices and open interest."
-        else:
-            status = "Imported data. Check the timestamp and source units."
-            st.caption(status)
-        if live:
-            if frame.notice:
-                st.warning(frame.notice)
-            points, storage_note = live_points(frame, state["feed"], store)
-            label = "Upstox receipt" if in_window(frame.stamp) else "Outside capture hours"
-        else:
-            points = flow.replay(frames[: step + 1])
-            storage_note = ""
-            label = "Fictional replay" if frame.origin == "demo" else "Imported snapshot"
-        packed = flow.pack(points, frame.stamp.date(), expiry, label, multiplier, bool(error))
-        panels = [
-            ("Option chain", chain(frame, previous, rows, atm, style == "Classic", radius)),
-            ("OI profile", profile(rows, atm)),
-            ("Volume & spreads", book(rows, atm)),
-            ("Premium finder", watch(frame, (call, put))),
-        ]
-        tabs = st.tabs(["CE vs PE"] + [p[0] for p in panels])
-        with tabs[0]:
-            if storage_note:
-                st.caption(storage_note)
-            if not multiplier:
-                st.warning(
-                    "Check LIVE_MULTIPLIER in server settings."
-                    if live
-                    else "Select the volume and OI units in the sidebar to show rupee estimates."
-                )
-            flow_panel(packed)
-        for tab, (_, body) in zip(tabs[1:], panels):
-            with tab:
-                st.html(body)
-        tag = "SAMPLE" if frame.origin == "demo" else "STALE" if error else "NIFTY"
-        fname = f"{tag}_{frame.expiry}_{frame.stamp:%Y%m%d_%H%M%S}"
-        report = html_report(panels, title, status)
-        pair = ([previous] if previous_rows(frame, previous) else []) + [frame]
-        with st.container(horizontal=True):
+        if not any(p["buy"][2] or p["sell"][2] for p in points):
+            st.caption(
+                "Only best bid and ask sizes are available when the file omits full buy and sell quantities. No individual trader counts are supplied."
+            )
+        flow_panel(packed)
+    for tab, (_, body) in zip(tabs[1:], panels):
+        with tab:
+            st.html(body)
+    tag = "SAMPLE" if frame.origin == "demo" else "NIFTY"
+    fname = f"{tag}_{frame.expiry}_{frame.stamp:%Y%m%d_%H%M%S}"
+    report = html_report(panels, title, status)
+    pair = ([previous] if previous_rows(frame, previous) else []) + [frame]
+    with st.container(horizontal=True):
+        st.download_button(
+            "Full chain CSV",
+            csv_bytes([frame]),
+            fname + ".csv",
+            "text/csv",
+            on_click="ignore",
+            icon=":material/download:",
+        )
+        if len(pair) > 1:
             st.download_button(
-                "Full chain CSV",
-                csv_bytes([frame]),
-                fname + ".csv",
+                "Compare two snapshots",
+                csv_bytes(pair),
+                fname + "_pair.csv",
                 "text/csv",
                 on_click="ignore",
-                icon=":material/download:",
+                icon=":material/compare_arrows:",
             )
-            if len(pair) > 1:
-                st.download_button(
-                    "Compare two snapshots",
-                    csv_bytes(pair),
-                    fname + "_pair.csv",
-                    "text/csv",
-                    on_click="ignore",
-                    icon=":material/compare_arrows:",
-                )
-            st.download_button(
-                "Chain report",
-                report,
-                fname + ".html",
-                "text/html",
-                on_click="ignore",
-                icon=":material/description:",
-            )
-        with st.expander("How to read the numbers"):
-            st.markdown("""
+        st.download_button(
+            "Chain report",
+            report,
+            fname + ".html",
+            "text/html",
+            on_click="ignore",
+            icon=":material/description:",
+        )
+    with st.expander("How to read the numbers"):
+        st.markdown("""
 - **IV** is the provider's implied volatility. **LTP** is the last traded premium in rupees.
 - **OI** is open interest in source units. **OI Δ%** uses the provider's reference OI. **Δ OI** uses consecutive snapshots of the same expiry, strike and calendar day.
 - **D%** = 100 × (call OI − put OI) / (call OI + put OI). Red indicates more call OI, green more put OI.
 - **PCR** is summed put OI divided by summed call OI. Only strikes with both OI values count. **ATM straddle** adds call and put LTP at the strike nearest spot.
 - **L** means lakh and **Cr** means crore. A dash means unavailable. The enhanced table hides IV and change columns on narrow screens. Classic can scroll sideways.
-- Full CSV keeps all strikes at one time. Download two snapshots to recover Δ OI on reimport. The report preserves the selected window and filters.
+- Full CSV keeps all strikes at one time. Save the session to reopen all of its readings. The report preserves the selected window and filters.
 - All views are read-only. Premium proximity and OI colours are descriptive and do not confirm any trading signal.
 """)
-
-    if manual:
-        state["request_now"] = True
-    display()
 
 
 if __name__ == "__main__":
