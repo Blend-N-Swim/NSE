@@ -1,0 +1,13 @@
+.venv/
+.streamlit/secrets.toml
+.env
+.env.*
+__pycache__/
+*.pyc
+.ruff_cache/
+*.log
+downloads/
+
+.data/
+*.sqlite*
+*.db

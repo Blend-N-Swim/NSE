@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>NIFTY Flow · Call and put history</title>
+<style>
+:root{--ink:#132f43;--mute:#51697d;--line:#d9e4e9;--ce:#008750;--pe:#ce283e;--ceBar:#10ac72;--peBar:#ed4859;--navy:#12374c;--blue:#3667cd}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f8;color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1250px;margin:24px auto;padding:0 24px 26px}
+body.embed{background:white}
+.embed main{padding:0;margin:0;max-width:100%}.embed #standalone{display:none}
+.top,.cluster,.spread,.settings,.headline,.chartMeta,.nav,.total,.details,.foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top,.spread,.settings,.chartMeta,.nav,.foot{justify-content:space-between}
+.top{margin-bottom:18px}.top h1{margin:0;font-size:24px;letter-spacing:-.8px}
+.logo{display:flex;gap:3px;justify-content:center;align-items:center;height:36px;width:36px;background:var(--navy);border-radius:10px}
+.logo i{width:4px;background:#65ebc5;transform:skew(-12deg);height:12px;border-radius:1px}
+.logo i:nth-child(2){height:21px;background:white}.logo i:nth-child(3){height:16px}
+.tag{font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.85px;border-radius:5px;padding:6px 9px;color:#805012;background:#ffedc9}
+button,.btn,select{font:inherit;font-weight:600;font-size:13px;border-radius:7px;background:white;border:1px solid #ccdae2;padding:7px 12px;color:var(--ink);cursor:pointer;white-space:nowrap}
+button:hover,.btn:hover,select:hover{border-color:var(--navy);background:#f3f8fb}
+button:focus-visible,select:focus-visible,input:focus-visible,.btn:focus-within{outline:2px solid #537fe2;outline-offset:2px}
+button[disabled]{opacity:.38;cursor:default}
+.group{display:flex;gap:3px;background:#eef3f6;border-radius:9px;padding:3px;max-width:100%;overflow:auto;scrollbar-width:thin}
+.group button{font-size:12px;line-height:1.35;background:transparent;border:1px solid transparent;color:var(--mute);padding:7px 10px;flex:1}
+.group button[aria-pressed=true]{background:var(--navy);color:white;box-shadow:0 1px 3px #122e4022}
+.group button:not(:disabled):hover{box-shadow:inset 0 0 0 1px #9eb7c9}
+.card{border:1px solid var(--line);border-radius:14px;background:white;overflow:hidden}
+.pad{padding:18px 20px}
+.settings{gap:8px}.eyebrow,small{font-size:11px;font-weight:700;letter-spacing:.82px;text-transform:uppercase;color:var(--mute)}
+.meta,.hint,.note,.foot{font-size:12px;color:var(--mute)}
+.ce{color:var(--ce)}.pe{color:var(--pe)}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:currentColor}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0 0;border-block:1px solid var(--line);padding:14px 0;gap:0}
+.metric{padding:0 18px;border-left:1px solid var(--line)}
+.metric:first-child{padding-left:0;border:0}
+.metric strong{font-weight:700;display:block;letter-spacing:-.7px;font-size:clamp(19px,2vw,26px);line-height:1.25;margin:4px 0;overflow-wrap:anywhere}
+.metric em{font-size:12px;color:var(--mute);font-style:normal}
+h2{font-size:16px;letter-spacing:-.3px;margin:0}
+.chartMeta{margin:15px 0 6px}.chartMeta span{font-size:12px;font-weight:600}
+#bars{width:100%;display:block;cursor:crosshair;touch-action:pan-y}
+#bars text{font-family:"Segoe UI",Arial,sans-serif;fill:#5d7182;font-size:11px}
+#bars text.focus{font-weight:700;fill:#12374c}
+#bars .track{pointer-events:none}
+.nav{margin-top:5px;gap:10px}.nav input{flex:1;min-width:48px;accent-color:var(--navy);cursor:ew-resize;margin:0}
+.nav button{padding:4px 9px;font-size:12px}
+.timebox{font-size:12px;font-weight:700;background:#eef4f7;padding:5px 10px;border-radius:5px;min-width:100px;text-align:center}
+#coverage{margin-top:10px}
+#tableBox{margin-top:16px}
+.details{gap:5px}.details b{font-size:16px}.details span{font-weight:600;color:var(--mute)}
+.sheet{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:13px}
+thead th{font-size:12px;background:#f4f7fa;color:var(--mute)}
+th,td{border-bottom:1px solid #e6edf2;padding:10px 14px}
+th:first-child,td:first-child{text-align:left;padding-left:20px}
+td:last-child,th:last-child{padding-right:20px}
+tr:last-child td{border-bottom:0}
+tr.active{background:#f1f7fb}
+td.ce,td.pe{font-weight:650}
+td button{border:0;background:none;padding:1px 0;border-radius:2px;font-weight:500}
+td button:hover{text-decoration:underline;text-underline-offset:4px}
+th:last-child,td:last-child{font-size:12px}
+.note{padding:12px 20px;border-top:1px solid var(--line);background:#f9fbfc}
+.foot{padding:12px 0 3px;gap:8px}
+#warning{margin:0 0 12px;color:#873c03;background:#fff3d9;border-radius:6px;padding:10px}
+#warning:empty{display:none}
+#running{padding:14px 16px;background:#f4f8fa;border-radius:9px;margin-top:14px;gap:8px}
+#running strong{font-size:16px}#running b{font-weight:650}#running[hidden]{display:none}
+details{color:#455c6d;margin-top:12px;font-size:13px}
+summary{cursor:pointer;font-weight:600}details p{margin:8px 0}
+#importBox{margin-bottom:12px}#importBox input{border:1px solid var(--line);padding:7px 8px;border-radius:7px;width:105px}
+#series{max-width:100%}#load{position:absolute;width:1px;height:1px;opacity:0}
+@media(max-width:930px){.metric{padding:0 11px}.metric strong{font-size:20px}.pad{padding:14px}.tag{font-size:10px}.group button{padding:7px 9px}}
+@media(max-width:710px){main{padding:0 10px 18px;margin-top:12px}.top{gap:9px}.cluster{gap:8px}.top h1{font-size:22px}.metrics{grid-template-columns:1fr 1fr;gap:14px 0;padding:12px 0;margin-top:12px}.metric:nth-child(3){padding:0;border:0}.metric{min-width:0}.metric strong{font-size:20px}.metric small{font-size:10px;letter-spacing:.5px}.metric em{font-size:11px}.pad{padding:12px}.settings{gap:9px}.group button{padding:6px 8px}.group{gap:1px}#measure{width:100%}.headline{gap:4px}.chartMeta{gap:4px}.chartMeta h2{font-size:14px}.chartMeta span{font-size:11px}.nav{gap:5px}.nav button{padding:5px 7px}.nav .timebox{min-width:0;font-size:11px;padding:5px 7px}th,td{padding:8px 10px;font-size:12px}th:first-child,td:first-child{padding-left:12px}td button{font-size:12px}.note{padding:10px 12px}#standalone .meta{font-size:11px}.meta,.hint{font-size:11px}}
+@media print{body{background:white}.nav,button#reset,label.btn{display:none}.card{break-inside:avoid}*{print-color-adjust:exact}}
+</style></head>
+<body>
+<main>
+<header id="standalone" class="top">
+ <div class="cluster"><span class="logo"><i></i><i></i><i></i></span><h1>NIFTY Flow</h1><span id="tag" class="tag">Snapshot</span></div>
+ <div class="cluster"><button id="reset" hidden>Reset</button><label class="btn">Load history or NSE JSON<input type="file" multiple id="load" accept=".json,application/json"></label></div>
+</header>
+<div class="card pad" id="importBox" hidden>
+<div class="cluster">
+<label>Day / expiry <select id="series"></select></label>
+<label>Units per volume and OI entry <input id="lots" type="number" step="1" min="1" max="100000" placeholder="Units"></label>
+</div><div id="unitHelp" class="hint"></div></div>
+<div id="warning" role="status"></div>
+<section class="card pad" aria-label="CE and PE history">
+<div class="spread" style="margin-bottom:13px"><span class="eyebrow" id="context">NIFTY 50</span><span class="meta" id="session"></span></div>
+<div class="settings">
+<div class="group" id="measure" aria-label="Bar measure">
+<button data-m="turn">Turnover</button><button data-m="net">Net OI value</button><button data-m="added">Added</button><button data-m="released">Released</button>
+</div>
+<div class="controls">
+<select id="book" aria-label="Order book comparison">
+<option value="">Order book</option>
+<option value="buy">Total buy qty</option><option value="sell">Total sell qty</option>
+<option value="bid">Best bid qty</option><option value="ask">Best ask qty</option>
+<option value="buyOrders">Buy orders</option><option value="sellOrders">Sell orders</option>
+</select>
+<div class="group" id="period" aria-label="Bar interval"><button data-p="0">Tick</button><button data-p="60">1m</button><button data-p="180">3m</button><button data-p="300">5m</button></div>
+</div></div>
+<div class="metrics">
+<div class="metric"><small id="leaderTitle">Higher turnover</small><strong id="leader"></strong><em id="gap"></em></div>
+<div class="metric"><small class="ce"><i class="dot"></i>Calls / CE</small><strong id="ce" class="ce"></strong><em id="ceNote"></em></div>
+<div class="metric"><small class="pe"><i class="dot"></i>Puts / PE</small><strong id="pe" class="pe"></strong><em id="peNote"></em></div>
+<div class="metric"><small>NIFTY 50 spot</small><strong id="spot"></strong><em id="spotMove"></em></div>
+</div>
+<div class="chartMeta"><h2 id="chartTitle"></h2><div class="cluster"><span class="ce"><i class="dot"></i>CE</span><span class="pe"><i class="dot"></i>PE</span><span class="meta" id="unit"></span></div></div>
+<svg id="bars" role="img" aria-label="Overlapping call and put columns above a separate NIFTY spot line"></svg>
+<div class="nav">
+<button id="prev" aria-label="Previous bar">‹</button>
+<div class="timebox" id="focusTime"></div>
+<input type="range" id="scrub" min="0" value="0" max="0" step="1" aria-label="Select time">
+<button id="next" aria-label="Next bar">›</button>
+<button id="latest">Latest</button>
+</div>
+<div id="coverage" class="hint"></div>
+<div id="running" class="spread">
+<div><b>Estimated turnover since first reading</b><div id="runRange" class="meta"></div></div>
+<div class="cluster"><b class="ce" id="runCE"></b><b class="pe" id="runPE"></b><strong id="runTotal"></strong></div>
+</div>
+</section>
+<section class="card" id="tableBox">
+<div class="spread pad"><h2>Call and put totals</h2><span class="meta" id="totalTime"></span></div>
+<div class="sheet"><table aria-label="Estimated premium and displayed order totals">
+<thead><tr><th>Measure</th><th class="ce">CE</th><th class="pe">PE</th><th>Combined</th><th>Higher</th><th>Paired strikes</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<div class="note">Buy and sell quantities are resting orders in source units. Order counts cover up to five displayed levels per strike. Individual traders cannot be counted.</div>
+</section>
+<div class="foot"><span id="historyNote"></span><span>All times IST</span></div>
+<details><summary>How to read the bars</summary>
+<p>Turnover estimates the premium traded once, using the increase in volume at each strike times its current last price and unit multiplier. The first reading sets a baseline. There is no trade-by-trade price or buyer-initiator information here.</p>
+<p>Added and released values price positive and negative changes in open interest at the latest premium. Net OI value subtracts released from added. Each open contract has a buyer and a seller. These estimates describe changes in outstanding positions. Exact net cash flow and unique participant counts are unavailable.</p>
+<p>Each green and red pair uses matching strikes. Missing prices on changing contracts, absent inputs and volume resets reduce coverage. A dash means unavailable. Compare the coverage counts before relying on a lead. The spot line describes observed direction and cannot forecast the next move.</p>
+<p>The running total sums available interval estimates through the selected time. Partial totals omit unavailable intervals or strikes. Time bars group observations by their ending time. Amounts add within a bar. Quantities, order counts and spot use its last observation. Gaps are not filled with synthetic quotes. Large gaps can concentrate activity in the next observed bar.</p>
+</details>
+</main>
+<script id="dataset" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const embedded=__EMBED__;
+if(embedded)document.body.classList.add('embed');
+const $=id=>document.getElementById(id);
+const word=(id,str)=>{$(id).textContent=str};
+const raw=JSON.parse($('dataset').textContent);
+let data=raw, key='turn', period=180, groups=[], pos=0, viewStart=0, viewCount=0, chartGeometry=null;
+const names={turn:'Estimated premium turnover',added:'OI added at last price',released:'OI released at last price',net:'Net OI value change',buy:'Total buy quantity',sell:'Total sell quantity',bid:'Best bid quantity',ask:'Best ask quantity',buyOrders:'Buy orders, top 5',sellOrders:'Sell orders, top 5'};
+const short={turn:'Turnover',added:'OI added',released:'OI released',net:'Net OI value',buy:'Buy quantity',sell:'Sell quantity',bid:'Best bid',ask:'Best ask',buyOrders:'Buy orders',sellOrders:'Sell orders'};
+const money=k=>['turn','added','released','net'].includes(k);
+const numeric=x=>typeof x==='number' && Number.isFinite(x);
+const seconds=t=>t.split(':').reduce((v,x)=>v*60+Number(x),0);
+const fmt=(v,n=0)=>numeric(v)?v.toLocaleString('en-IN',{minimumFractionDigits:n,maximumFractionDigits:n}):'—';
+function rupees(x){
+ if(!numeric(x))return '—';
+ const a=Math.abs(x),div=a>=1e7?1e7:a>=1e5?1e5:1;
+ return (x<0?'−':'')+'₹'+fmt(a/div,div>1||a<100?2:0)+(div===1e7?' Cr':div===1e5?' L':'');
+}
+const value=(k,x)=>money(k)?rupees(x):fmt(x);
+function labelDate(s){return new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'})}
+function validate(d){
+ if(typeof d.source!=="string"||d.source.length>100||d.version!==1||!Array.isArray(d.points)||!d.points.length||d.points.length>10000||!Number.isInteger(d.multiplier)||d.multiplier<1||d.multiplier>100000)throw Error();
+ for(const t of [d.day,d.expiry])if(!/^\d{4}-\d\d-\d\d$/.test(t)||Number.isNaN(Date.parse(t)))throw Error();
+ let last=-1;
+ for(const p of d.points){
+  if(typeof p.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(p.time)||seconds(p.time)<=last||!numeric(p.spot)||p.spot<=0||p.spot>1e9||!Number.isInteger(p.n)||p.n<1||!Number.isInteger(p.diffN)||p.diffN<1||(p.secs!==null&&!numeric(p.secs)))throw Error();
+  last=seconds(p.time);
+  for(const k of Object.keys(names)){
+   const a=p[k];if(!Array.isArray(a)||a.length!==3||!Number.isInteger(a[2])||a[2]<0||a[2]>p.n||!a.slice(0,2).every(x=>a[2]===0?x===null:numeric(x)&&Math.abs(x)<1e32))throw Error();
+  }
+ }
+}
+function bucket(){
+ const out=[];
+ for(const p of data.points){
+  const slot=period?Math.ceil(seconds(p.time)/period):seconds(p.time);
+  if(!out.length||out.at(-1).slot!==slot)out.push({slot,list:[]});
+  out.at(-1).list.push(p);
+ }
+ let ce=0,pe=0,count=0,partial=false;
+ for(const g of out){
+  for(const t of g.list){
+   if(t.secs===null)continue;
+   if(t.turn[2]<t.diffN)partial=true;
+   if(t.turn[2]){count++;ce+=t.turn[0]*data.multiplier;pe+=t.turn[1]*data.multiplier}
+  }
+  g.running={ce,pe,count,partial};
+  const p=g.list.at(-1);g.spot=p.spot;g.time=p.time;g.n=p.n;
+  g.maxGap=Math.max(...g.list.map(t=>t.secs||0));
+  g.elapsed=g.list.reduce((s,t)=>s+(t.secs||0),0);
+  for(const k of Object.keys(names)){
+   if(!money(k)){g[k]=[...p[k],p.n];continue}
+   const items=g.list.filter(t=>t.secs!==null);
+   if(!items.length||data.moneyEnabled===false||items.some(t=>!t[k][2])){g[k]=[null,null,0,p.diffN];continue}
+   const cov=items.reduce((worst,x)=>x[k][2]/x.diffN < worst[k][2]/worst.diffN ? x:worst);
+   g[k]=[0,1].map(i=>items.reduce((s,t)=>s+t[k][i]*data.multiplier,0)).concat([cov[k][2],cov.diffN]);
+  }
+ }
+ groups=out;
+}
+function firstMetric(){
+ const k=Object.keys(names).find(k=>groups.some(g=>numeric(g[k][0])));
+ return k||(data.moneyEnabled===false?'bid':'turn');
+}
+function lead(a,b){
+ if(!numeric(a)||!numeric(b))return '—';
+ if(Math.abs(a-b)<1e-6)return 'Tie';
+ return a>b?'CE':'PE';
+}
+function drawInfo(){
+ const g=groups[pos],pair=g[key],a=pair[0],b=pair[1],winner=lead(a,b),valid=numeric(a)&&numeric(b);
+ word('leaderTitle','Higher '+short[key].toLowerCase());
+ word('leader',winner==='—'?'Unavailable':winner==='Tie'?'Equal':winner+(pair[2]===pair[3]?' leads':' (partial)'));
+ $('leader').className=winner==='CE'?'ce':winner==='PE'?'pe':'';
+ word('gap',valid?value(key,Math.abs(a-b))+' gap':g.elapsed===0&&money(key)?'First reading':'Missing fields');
+ word('ce',value(key,a));word('pe',value(key,b));
+ for(const [side,v] of [['ce',a],['pe',b]]){
+  const s=valid&&key!=='net'&&a+b>0?fmt(100*v/(a+b),1)+'% of total':numeric(v)?v>0?'Positive':v<0?'Negative':'No change':'No reading';
+  word(side+'Note',s)
+ }
+ const ref=groups[pos-1]?.spot??data.points[0].spot,delta=g.spot-ref;
+ word('spot',fmt(g.spot,2));
+ word('spotMove',g.elapsed?(delta>0?'+':'')+fmt(delta,2)+' pts this bar':'First reading');
+ word('chartTitle',names[key]);
+ word('focusTime',g.time+' IST');
+ word('totalTime',g.time+' IST'+(g.elapsed?'  /  '+g.elapsed+'s observed':'  /  baseline'));
+ word('coverage',(pair[2]?'Paired strikes '+pair[2]+' of '+pair[3]+'. ':'')+
+  (money(key)?g.elapsed===0?'The first reading sets the baseline. The next comparable reading starts the history.':g.elapsed+'s measured. '+(period&&g.elapsed!==period?'Partial or irregular interval. ':'')+'Estimated values use the latest premium.':'Latest order book within this bar.')+
+  (g.maxGap>120?' A gap of '+g.maxGap+'s is included.':'')+
+  (pair[2]<pair[3]&&pair[2]>0?' Partial coverage.':''));
+ const run=g.running;
+ $('running').hidden=!run.count||data.moneyEnabled===false;
+ word('runRange',data.points[0].time+' – '+g.time+' IST'+(run.partial?' · Partial coverage':''));
+ for(const [id,caption,v] of [['runCE','CE ',run.ce],['runPE','PE ',run.pe],['runTotal','Total ',run.ce+run.pe]]){
+  word(id,caption+rupees(v)); $(id).title='₹'+fmt(v,2);
+ }
+ $('scrub').value=pos;$('prev').disabled=pos===0;$('latest').disabled=$('next').disabled=pos===groups.length-1;
+ const rows=[];
+ for(const k of Object.keys(names)){
+  const [c,p,n,N]=g[k],w=lead(c,p),total=numeric(c)&&numeric(p)?c+p:null;
+  const td=x=>'<td'+(money(k)&&numeric(x)?' title="₹'+fmt(x,2)+'"':'')+'>'+value(k,x)+'</td>';
+  rows.push('<tr class="'+(k===key?'active':'')+'"><td><button data-show="'+k+'">'+names[k]+'</button></td>'+
+   td(c).replace('<td','<td class="ce"')+td(p).replace('<td','<td class="pe"')+td(total)+
+   '<td class="'+(w==='CE'?'ce':w==='PE'?'pe':'')+'">'+w+'</td><td>'+(n?n+' / '+N:'—')+'</td></tr>');
+ }
+ $('rows').innerHTML=rows.join('');
+}
+
+function drawChart(){
+ const svg=$('bars'),w=Math.round(svg.getBoundingClientRect().width);
+ if(w<40)return;
+ const h=w<600?300:324,left=w<600?53:68,right=8,top=16,bottom=h-101,spotTop=h-67,spotEnd=h-38;
+ svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.setAttribute('height',h);
+ viewCount=Math.min(groups.length,Math.max(5,Math.floor((w-left-right)/23)));
+ if(pos<viewStart||pos>=viewStart+viewCount||viewStart+viewCount>groups.length)viewStart=Math.max(0,Math.min(groups.length-viewCount,pos-Math.floor(viewCount/2)));
+ const windowed=groups.slice(viewStart,viewStart+viewCount);
+ const dx=(w-left-right)/viewCount,bar=Math.min(40,dx*.51);
+ const samples=windowed.flatMap(g=>g[key].slice(0,2)).filter(numeric);
+ const max=Math.max(0,...samples),min=Math.min(0,...samples),abs=Math.max(max,-min);
+ const sym=key==='net';
+ const div=abs>=1e7?1e7:abs>=1e5?1e5:abs>5000?1000:1;
+ const unit=(money(key)?'₹':'')+(div===1e7?' Cr':div===1e5?' L':div===1000?' K':money(key)?'':key.endsWith('Orders')?'Orders':'Qty');
+ word('unit',unit);
+ const target=(abs||1)/(sym?2:4),factor=10**Math.floor(Math.log10(target));
+ const step=([1,1.25,1.5,2,2.5,3,4,5,6,8,10].find(x=>x*factor>=target-1e-10)||10)*factor;
+ const hi=step*(sym?2:4),lo=sym?-hi:0;
+ const y=v=>bottom-(v-lo)*(bottom-top)/(hi-lo),zero=y(0);
+ const cx=i=>left+dx*(i+.5);
+ const spots=windowed.map(g=>g.spot),smin=Math.min(...spots),smax=Math.max(...spots);
+ const sy=v=>smax===smin?(spotTop+spotEnd)/2:spotEnd-(v-smin)*(spotEnd-spotTop)/(smax-smin);
+ chartGeometry={left,dx};
+ const markup=['<rect x="'+(cx(pos-viewStart)-dx*.48)+'" y="4" width="'+dx*.96+'" height="'+(spotEnd+3)+'" rx="5" fill="#edf4f8"/>'];
+ function line(x1,y1,x2,y2,color,wide=1){
+  markup.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+wide+'"/>')
+ }
+ function label(x,y,t,a='middle',focus=false){markup.push('<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" class="'+(focus?'focus':'')+'">'+t+'</text>')}
+ for(let i=0;i<5;i++){
+  const tick=lo+i*step;
+  line(left,y(tick),w-right,y(tick),tick===0?'#adc3d0':'#e3ebf0');
+  const exact=tick/div;
+  label(left-8,y(tick)+4,Math.abs(exact)<1e-8?'0':Number(exact.toPrecision(4)).toLocaleString('en-IN',{maximumFractionDigits:4}),'end')
+ }
+ const skip=Math.max(1,Math.ceil(59/dx));
+ let path='';
+ for(let i=0;i<viewCount;i++){
+  const g=windowed[i],x=cx(i),active=i===pos-viewStart;
+  const [a,b]=g[key];
+  if(numeric(a)&&numeric(b)){
+   for(const [v,x0,color] of [[a,x-bar*.84,'#09a76a'],[b,x-bar*.16,'#ef4357']]){
+    const height=Math.abs(y(v)-zero),radius=Math.min(3,bar*.17,height*.22);
+    markup.push('<rect class="column" x="'+x0+'" y="'+Math.min(y(v),zero)+'" width="'+bar+'" height="'+height+'" rx="'+radius+'" fill="'+color+'" opacity="'+(active?1:.9)+'" stroke="white" stroke-width="0.8"><title>'+value(key,v)+'</title></rect>');
+   }
+  }else if(samples.length){label(x,zero-6,'–')}
+  if(i%skip===0&&(i!==viewCount-1||dx>50))label(Math.min(w-23,x),h-12,period?g.time.substring(0,5):g.time,'middle',active);
+  path+=(i?'L':'M')+x+' '+sy(g.spot)+' ';
+ }
+ if(!samples.length){
+  const text=data.moneyEnabled===false&&money(key)?'Select source units to enable ₹ values':money(key)&&groups.length===1?'Waiting for a second reading':'No paired data for this measure';
+  label((w+left-right)/2,(top+bottom)/2,text,'middle',true);
+ }
+ line(left,spotTop-15,w-right,spotTop-15,'#cedce6');
+ label(left-9,spotTop+8,'NIFTY','end',true);label(left-9,spotEnd,'spot','end');
+ markup.push('<path d="'+path+'" stroke="#3667cd" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>');
+ markup.push('<circle cx="'+cx(pos-viewStart)+'" cy="'+sy(groups[pos].spot)+'" r="4.1" fill="#3667cd" stroke="white" stroke-width="1.5"/>');
+ svg.innerHTML=markup.join('');
+}
+function focus(i){pos=Math.max(0,Math.min(groups.length-1,i));drawInfo();drawChart()}
+const pref='nifty-flow-v1-'+raw.source+'-'+raw.day+'-'+raw.expiry;
+function remember(){
+ if(!embedded)return;
+ try{sessionStorage.setItem(pref,JSON.stringify({period,key,time:pos===groups.length-1?null:groups[pos].time}))}catch{}
+}
+function measure(k){
+ key=k;
+ for(const btn of $('measure').children)btn.setAttribute('aria-pressed',String(btn.dataset.m===key));
+ $('book').value=money(key)?'':key;
+ focus(pos)
+}
+function display(start=true){
+ const last=data.points.at(-1);
+ word('tag',data===raw?data.source:data.source==='Fictional replay'?'Fictional replay':'Loaded snapshot');
+ word('context','NIFTY 50   /   '+labelDate(data.day)+'   /   Expiry '+labelDate(data.expiry));
+ word('session',data.points.length+' readings   ·   '+data.points[0].time+' – '+last.time+' IST');
+ word('warning',data.stale?'Refresh failed. This is the last recorded history.':'');
+ word('historyNote',(data.moneyEnabled===false?'Price estimates disabled.':'Volume and OI multiplier × '+data.multiplier+'.')+' Select a bar or move the slider to inspect earlier readings.');
+ bucket();
+ if(start){
+  key=groups.some(g=>numeric(g.turn[0]))?'turn':firstMetric();
+ }
+ for(const btn of $('period').children)btn.setAttribute('aria-pressed',String(+btn.dataset.p===period));
+ $('scrub').max=groups.length-1;
+ pos=groups.length-1;viewStart=Math.max(0,groups.length-1);
+ measure(key);
+}
+for(const btn of $('measure').children)btn.onclick=()=>measure(btn.dataset.m);
+for(const btn of $('period').children)btn.onclick=()=>{period=Number(btn.dataset.p);display(false)};
+$('book').onchange=e=>{if(e.target.value)measure(e.target.value);else measure('turn')};
+$('rows').onclick=e=>{const btn=e.target.closest('button[data-show]');if(btn){measure(btn.dataset.show);$('chartTitle').scrollIntoView({block:'nearest'})}};
+$('scrub').oninput=e=>focus(Number(e.target.value));
+$('next').onclick=()=>focus(pos+1);$('prev').onclick=()=>focus(pos-1);$('latest').onclick=()=>focus(groups.length-1);
+$('bars').onclick=e=>{
+ if(!chartGeometry)return;
+ const x=e.clientX-$('bars').getBoundingClientRect().left;
+ focus(viewStart+Math.min(viewCount-1,Math.max(0,Math.floor((x-chartGeometry.left)/chartGeometry.dx))));
+};
+// Convert local NIFTY records to the same compact structure as the Python adapter.
+// Only the standalone viewer exposes these controls. Files remain in the current page.
+let sessions=new Map();
+function parseNumber(value,positive=false){
+ const str=String(value??'').trim().replaceAll(',','');
+ if(!positive&&/^(?:|—|-|na|n\/a|null)$/i.test(str))return null;
+ if(!/^\d+(?:\.\d+)?$/.test(str)||Number(str)>1e12||(positive&&Number(str)<=0))throw Error();
+ return Number(str);
+}
+function asDay(s){
+ const m=/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(String(s));
+ if(m){
+  const n='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].toLowerCase())+1;
+  s=m[3]+'-'+String(n).padStart(2,'0')+'-'+m[1].padStart(2,'0');
+ }
+ if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d$/.test(s)||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s)throw Error();
+ return s;
+}
+function leg(d){
+ if(d.underlying&&!['NIFTY','NIFTY 50'].includes(String(d.underlying).trim().toUpperCase()))throw Error();
+ return {oi:parseNumber(d.openInterest),volume:parseNumber(d.totalTradedVolume),
+   ltp:parseNumber(d.lastPrice),bid:parseNumber(d.bidQty),ask:parseNumber(d.askQty),
+   buy:parseNumber(d.totalBuyQuantity),sell:parseNumber(d.totalSellQuantity)};
+}
+function processRecords(inputs){
+ const parsed=new Map();
+ for(const doc of inputs){
+  const {timestamp,underlyingValue,data:rows,expiryDates}=doc.records;
+  const stamp=/^(\S+?)[ T]([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?: IST|\+05:30)?$/.exec(timestamp);
+  if(!stamp||!Array.isArray(rows)||!rows.length)throw Error();
+  const day=asDay(stamp[1]),time=stamp.slice(2).join(':'),spot=parseNumber(underlyingValue,true);
+  for(const r of rows){
+   const expiries=new Set([r.expiryDate,r.CE?.expiryDate,r.PE?.expiryDate].filter(Boolean).map(asDay));
+   if(!expiries.size&&expiryDates?.length===1)expiries.add(asDay(expiryDates[0]));
+   if(expiries.size!==1)throw Error();
+   const expiry=[...expiries][0],id=day+' / '+expiry;
+   if(day>expiry)throw Error();
+   if(!parsed.has(id))parsed.set(id,{day,expiry,frames:new Map(),sample:!!doc.example});
+   const obj=parsed.get(id);
+   if(obj.sample!==!!doc.example)throw Error();
+   if(!obj.frames.has(time))obj.frames.set(time,{spot,time,rows:new Map()});
+   const frame=obj.frames.get(time),strike=parseNumber(r.strikePrice,true);
+   if(frame.spot!==spot||frame.rows.has(strike)||frame.rows.size>=2500)throw Error();
+   frame.rows.set(strike,[leg(r.CE||{}),leg(r.PE||{})]);
+  }
+ }
+ if(!parsed.size)throw Error();
+ return parsed;
+}
+function point(frame,before){
+ const p={time:frame.time,spot:frame.spot,n:frame.rows.size,
+   diffN:new Set([...frame.rows.keys(),...(before?[...before.rows.keys()]:[])]).size,
+   secs:before?seconds(frame.time)-seconds(before.time):null};
+ for(const k of Object.keys(names))p[k]=[0,0,0];
+ function collect(k,pair){
+  if(pair.every(numeric)){p[k][0]+=pair[0];p[k][1]+=pair[1];p[k][2]++}
+ }
+ for(const [strike,legs] of frame.rows){
+  for(const k of ['buy','sell','bid','ask'])collect(k,legs.map(l=>l[k]));
+  const old=before?.rows.get(strike);
+  if(!old)continue;
+  for(const field of ['oi','volume']){
+   const amounts=legs.map((l,i)=>{
+    if(l[field]===null||old[i][field]===null)return null;
+    const v=l[field]-old[i][field];
+    if((v<0&&field==='volume')||(v!==0&&!l.ltp))return null;
+    return v*(l.ltp||0);
+   });
+   if(!amounts.every(numeric))continue;
+   if(field==='volume')collect('turn',amounts);
+   else{
+    collect('added',amounts.map(v=>Math.max(0,v)));
+    collect('released',amounts.map(v=>Math.max(0,-v)));
+    collect('net',amounts);
+   }
+  }
+ }
+ for(const k of Object.keys(names)){
+  if(!p[k][2])p[k]=[null,null,0];
+  else for(const i of [0,1])p[k][i]=+p[k][i].toFixed(5);
+ }
+ return p;
+}
+function showRecords(){
+ const series=sessions.get($('series').value);
+ if(!series)return;
+ const ordered=Array.from(series.frames.values()).sort((a,b)=>seconds(a.time)-seconds(b.time));
+ const m=Number($('lots').value);
+ const enabled=Number.isInteger(m)&&m>0&&m<=100000;
+ const result={version:1,day:series.day,expiry:series.expiry,source:series.sample?'Fictional replay':'Imported snapshot',
+   multiplier:enabled?m:1,moneyEnabled:enabled,stale:false,points:ordered.map((f,i)=>point(f,ordered[i-1]))};
+ validate(result);data=result;display();
+ $('tag').textContent=series.sample?'Fictional replay':'Saved NSE data';
+ $('unitHelp').textContent=(enabled?'':'Enter 1 for individual units or the correct lot size for contracts. ')+
+   (ordered.length<2?'Select two or more snapshot times together to measure changes.':'Files stay in your browser.');
+}
+$('series').onchange=()=>{$('lots').value='';showRecords()};
+$('lots').oninput=()=>showRecords();
+$('load').onchange=async e=>{
+ const files=[...e.target.files];if(!files.length)return;
+ try{
+  if(files.reduce((sum,f)=>sum+f.size,0)>12*1024*1024)throw Error();
+  const inputs=(await Promise.all(files.map(async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))))).flat();
+  if(inputs.length===1&&inputs[0].version===1){
+   const candidate=inputs[0];validate(candidate);
+   data=candidate;display();$('importBox').hidden=true;sessions.clear();
+  }else{
+   const parsed=processRecords(inputs);
+   const choices=[...parsed.keys()].sort();
+   for(const series of parsed.values())if(series.frames.size>10000||[...series.frames.values()].some(f=>f.spot>1e9))throw Error();
+   sessions=parsed;
+   $('series').replaceChildren(...choices.map(id=>new Option(id,id)));
+   $('series').value=choices.find(id=>id.startsWith(choices.at(-1).slice(0,10)));
+   $('lots').value='';
+   $('importBox').hidden=false;showRecords();
+  }
+  $('reset').hidden=false;
+ }catch{word('warning','Choose one exported History JSON or NIFTY records JSON snapshots with distinct times, up to 12 MB total.')}
+ e.target.value='';
+};
+$('reset').onclick=()=>{data=raw;display();$('reset').hidden=true;$('importBox').hidden=true;sessions.clear()};
+validate(raw);
+let saved=null;
+if(embedded){
+ try{saved=JSON.parse(sessionStorage.getItem(pref))}catch{}
+ if([0,60,180,300].includes(saved?.period))period=saved.period;
+}
+display();
+if(saved && Object.hasOwn(names,saved.key) && !(data.moneyEnabled===false&&money(saved.key))){
+ measure(saved.key);
+ const index=groups.findIndex(g=>g.time===saved.time);
+ if(index>=0)focus(index);
+}
+for(const type of ['click','input','change'])document.addEventListener(type,e=>{
+ if(e.target.closest('button,#book,#bars,#scrub')||type==='click')remember()
+});
+window.addEventListener('resize',drawChart);
+</script></body></html>
+
